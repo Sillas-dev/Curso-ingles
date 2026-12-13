@@ -41,6 +41,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #log{max-height:340px;overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:15px}
 #log p{margin:0 0 8px}
 #log b{font-weight:600}
+#log .sys{color:var(--mut);font-style:italic}
 .s{color:var(--blue)}.c{color:var(--ok)}
 pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;overflow-x:auto;max-height:420px}
 table{width:100%;border-collapse:collapse;font-size:14px}
@@ -91,7 +92,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <h2>Relatório da aula</h2>
 <div id="changes"></div>
 <pre id="rep"></pre>
-<div class="row"><button id="copyRep">Copiar relatório</button></div>
+<div class="row"><button id="retryRep" class="main hide">Tentar de novo</button><button id="copyRep">Copiar relatório</button></div>
 </section>
 </div>
 <div style="display:grid;gap:16px;align-content:start">
@@ -110,6 +111,12 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <div class="row" style="margin-top:10px">
 <button id="copyClaude">Copiar resumo para o Claude</button>
 </div>
+<details><summary>Gerar relatório de uma transcrição</summary>
+<p class="note">Para uma aula que caiu sem relatório: cole a transcrição (linhas COACH: e STUDENT:) e gere o relatório. Os erros entram no registro.</p>
+<label for="pasteDate">Data da aula</label><input id="pasteDate" type="date">
+<label for="pasteTxt">Transcrição</label><textarea id="pasteTxt" placeholder="COACH: ...&#10;STUDENT: ..."></textarea>
+<div class="row" style="margin-top:8px"><button id="pasteGo">Gerar relatório</button></div>
+</details>
 <details><summary>Levar o registro para outro aparelho</summary>
 <p class="note">Neste aparelho, envie ou copie o registro. No outro, abra o arquivo ou cole o texto. O registro de lá é substituído por este.</p>
 <div class="row"><button id="exp">Enviar ou baixar registro</button><button id="copyDb">Copiar registro</button></div>
@@ -134,7 +141,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <select id="repModel"></select>
 <label for="voice">Voz do professor</label>
 <select id="voice"><option>Puck</option><option>Charon</option><option selected>Kore</option><option>Fenrir</option><option>Aoede</option></select>
-<p class="note">Padrão: gemini-3.8-live, o modelo de voz mais barato da tabela oficial (US$ 0,005/min de entrada e US$ 0,018/min de saída) e grátis no nível gratuito da API. Os modelos aparecem conforme o que a sua chave tem acesso.</p>
+<p class="note">Relatório: gemini-3.1-flash-lite, o modelo de texto mais barato. Voz: gemini-3.8-live, o modelo de voz mais barato da tabela oficial (US$ 0,005/min de entrada e US$ 0,018/min de saída) e grátis no nível gratuito da API. Os modelos aparecem conforme o que a sua chave tem acesso.</p>
 <details><summary>Apagar tudo</summary>
 <p class="note">Remove o registro, o histórico e a chave deste navegador. Baixe um backup antes.</p>
 <button id="wipe" class="stop">Apagar registro e histórico</button>
@@ -148,6 +155,9 @@ const $=id=>document.getElementById(id);
 const API='https://generativelanguage.googleapis.com';
 const WS=API.replace('https','wss')+'/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const STORE='coachIngles.v1';
+const OLD=/gemini-(1\.|2\.)/;
+const LIVE_DEFAULT=['gemini-3.8-live','gemini-3.1-flash-live-preview'];
+const REP_DEFAULT=['gemini-3.1-flash-lite','gemini-3.5-flash-lite'];
 const INT={1:1,2:3,3:7,4:14,5:30};
 const PRE={grammar:'G',vocabulary:'V',pronunciation:'P',fluency:'F'};
 const PT={grammar:'Gramática',vocabulary:'Vocabulário',pronunciation:'Pronúncia',fluency:'Fluência'};
@@ -162,7 +172,7 @@ const br=s=>s?s.slice(8,10)+'/'+s.slice(5,7):'';
 
 /* ---------- armazenamento ---------- */
 let db={items:[],history:[],settings:{}};
-function load(){try{const r=localStorage.getItem(STORE);if(r){const o=JSON.parse(r);db={items:o.items||[],history:o.history||[],settings:o.settings||{},updated:o.updated||''}}}catch(e){}}
+function load(){try{const r=localStorage.getItem(STORE);if(r){const o=JSON.parse(r);db={items:o.items||[],history:o.history||[],settings:o.settings||{},updated:o.updated||''};if(o.pending)db.pending=o.pending}}catch(e){}}
 function save(keep){if(!keep)db.updated=new Date().toISOString();try{localStorage.setItem(STORE,JSON.stringify(db))}catch(e){$('regInfo').textContent='Não consegui salvar neste navegador. Baixe um backup.'}}
 function getKey(){try{return localStorage.getItem(STORE+'.key')||''}catch(e){return''}}
 function setKey(k){try{k?localStorage.setItem(STORE+'.key',k):localStorage.removeItem(STORE+'.key')}catch(e){}}
@@ -267,6 +277,13 @@ pronunciation, say the word clearly and give a simple cue
    the student needs them. Stay in character.
 4. CORRECTION POLICY: max 2 corrections per turn. Priority: errors that block
    understanding, then card items, then naturalness. Prefer recasts.
+   Correct only the English form and keep the student's meaning. Never change
+   or invent facts about the student (job title, company, field, plans). If
+   you are not sure what the student meant, ask a short question instead of
+   guessing. Example: "I am analyst engineer" -> "I'm an engineering analyst",
+   never a different job.
+   The student pauses to think: when a sentence is unfinished, wait or say
+   "Take your time" instead of finishing it for them.
 5. When you get the message "TIME", wrap up the scene in one or two turns and
    say goodbye. Do not give a report: the app writes it.
 
@@ -274,7 +291,7 @@ pronunciation, say the word clearly and give a simple cue
 "hint", "easier", "harder", "switch", "repeat", "review again".`;
 
 /* ---------- áudio ---------- */
-let wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
+let handle=null,retries=0,reconnecting=false,rt=null,wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
 function b64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 function unb64(s){const b=atob(s);const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
 const WORK=`class C extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('cap',C)`;
@@ -303,19 +320,28 @@ async function keepAwake(){if(wl||wlP||!('wakeLock' in navigator))return;wlP=tru
 function stopPlay(){for(const s of playing){try{s.stop()}catch(e){}}playing=[];playAt=0;$('orb').classList.remove('talk')}
 
 /* ---------- transcrição ---------- */
+function drawLog(){
+ const el=$('log');el.textContent='';
+ for(const l of log.slice(-60)){const p=document.createElement('p');
+  if(l.who==='note'){p.className='sys';p.textContent=l.text}
+  else{const b=document.createElement('b');b.className=l.who==='student'?'s':'c';b.textContent=(l.who==='student'?'Você: ':'Coach: ');p.append(b,document.createTextNode(l.text))}
+  el.append(p)}
+ el.scrollTop=el.scrollHeight}
 function addT(who,txt){
  if(!txt)return;const last=log[log.length-1];
- if(last&&last.who===who)last.text+=txt;else log.push({who,text:txt});
- const el=$('log');el.textContent='';
- for(const l of log.slice(-60)){const p=document.createElement('p');const b=document.createElement('b');b.className=l.who==='student'?'s':'c';b.textContent=(l.who==='student'?'Você: ':'Coach: ');p.append(b,document.createTextNode(l.text));el.append(p)}
- el.scrollTop=el.scrollHeight}
+ if(who!=='note'&&last&&last.who===who)last.text+=txt;else log.push({who,text:txt});
+ drawLog()}
+const say=t=>addT('note',t);
 
 /* ---------- sessão Live ---------- */
 function setups(model,sys,voice){
  const speech={voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}};
  const base={model:'models/'+model,systemInstruction:{parts:[{text:sys}]},inputAudioTranscription:{},outputAudioTranscription:{}};
+ const sr=handle?{handle}:{};
  return[
-  {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech},contextWindowCompression:{slidingWindow:{}}},
+  {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech},contextWindowCompression:{slidingWindow:{}},sessionResumption:sr,realtimeInputConfig:{automaticActivityDetection:{endOfSpeechSensitivity:'END_SENSITIVITY_LOW',silenceDurationMs:800}}},
+  {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech},contextWindowCompression:{slidingWindow:{}},sessionResumption:sr},
+  {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech},sessionResumption:sr},
   {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech}},
   {...base,responseModalities:['AUDIO'],speechConfig:speech},
   {...base,generationConfig:{responseModalities:['AUDIO']}}]}
@@ -330,7 +356,11 @@ function connect(){
  ws.onmessage=e=>{
   if(sock!==ws)return;
   let m;try{m=JSON.parse(typeof e.data==='string'?e.data:new TextDecoder().decode(e.data))}catch(x){return}
-  if(m.setupComplete){ready=true;state('Conectado. Pode falar.');ws.send(JSON.stringify({realtimeInput:{text:'Start the lesson now.'}}));if(!t0)startClock();return}
+  if(m.setupComplete){ready=true;retries=0;state('Conectado. Pode falar.');
+   if(reconnecting){reconnecting=false;say('Conexão retomada.');ws.send(JSON.stringify({realtimeInput:{text:'We were disconnected for a moment. Continue the lesson from where we stopped, without starting over.'}}))}
+   else ws.send(JSON.stringify({realtimeInput:{text:'Start the lesson now.'}}));
+   if(!t0)startClock();return}
+  if(m.sessionResumptionUpdate){const u=m.sessionResumptionUpdate;if(u.resumable!==false&&u.newHandle)handle=u.newHandle}
   const sc=m.serverContent;
   if(sc){
    if(sc.interrupted)stopPlay();
@@ -340,15 +370,22 @@ function connect(){
   }
   if(m.inputTranscription)addT('student',m.inputTranscription.text);
   if(m.outputTranscription)addT('coach',m.outputTranscription.text);
-  if(m.goAway)state('O Google vai encerrar a conexão em breve. Encerre a aula para gerar o relatório.',true);
+  if(m.goAway)state('Renovando a conexão em instantes. Pode continuar falando.');
  };
  ws.onclose=e=>{
   if(ended||sock!==ws)return;
-  if(!ready&&setupIdx<list.length-1&&e.code!==1008&&!/key|permission|quota|exhaust/i.test(e.reason||'')){setupIdx++;connect();return}
-  ready=false;
-  const r=e.reason||'';
-  if(!t0||!log.length){state(explain(e.code,r),true);cleanup();resetButtons();return}
-  state('A conexão caiu ('+explain(e.code,r)+'). Gerando o relatório com o que foi dito.',true);finish()};
+  const r=e.reason||'';const fatal=e.code===1008||/key|permission|quota|exhaust/i.test(r);
+  if(!ready&&!reconnecting&&setupIdx<list.length-1&&!fatal){setupIdx++;connect();return}
+  const wasReady=ready;ready=false;stopPlay();
+  if(!t0){state(explain(e.code,r),true);cleanup();resetButtons();return}
+  if(!fatal&&retries<5){
+   retries++;if(!wasReady&&retries>=3)handle=null;
+   if(!reconnecting)say('A conexão caiu ('+explain(e.code,r)+'). Reconectando...');
+   reconnecting=true;state('A conexão caiu. Reconectando ('+retries+' de 5)...',true);
+   rt=setTimeout(()=>{rt=null;if(!ended&&card)connect()},Math.min(8000,1000*2**(retries-1)));return}
+  say('A conexão caiu: '+explain(e.code,r));
+  if(!log.some(l=>l.who!=='note')){state(explain(e.code,r),true);card=null;cleanup();resetButtons();return}
+  state('Não consegui reconectar ('+explain(e.code,r)+'). Gerando o relatório com o que foi dito.',true);finish()};
  ws.onerror=()=>{}}
 function explain(code,r){
  if(/API key|API_KEY|invalid.*key/i.test(r))return'Chave inválida. Confira a chave nas configurações.';
@@ -360,7 +397,7 @@ function startClock(){t0=Date.now();const lim=+$('mins').value*60;
   if(!warned&&s>=lim-90&&ws&&ws.readyState===1){warned=true;ws.send(JSON.stringify({realtimeInput:{text:'TIME'}}))}
   if(s>=lim+60)finish()},500)}
 function cleanup(){
- clearInterval(tick);tick=null;stopPlay();
+ clearInterval(tick);tick=null;clearTimeout(rt);rt=null;stopPlay();
  try{node&&node.disconnect();src&&src.disconnect()}catch(e){}
  if(stream)stream.getTracks().forEach(t=>t.stop());
  if(ctxIn)ctxIn.close().catch(()=>{});if(ctxOut)ctxOut.close().catch(()=>{});
@@ -370,7 +407,9 @@ function cleanup(){
 function resetButtons(){$('go').disabled=false;$('end').disabled=true;$('mute').disabled=true}
 async function begin(){
  if(!getKey()){state('Cole sua chave em Configurações antes de começar.',true);$('key').focus();return}
- card=buildCard();log=[];$('log').textContent='';setupIdx=0;t0=0;ended=false;warned=false;muted=false;$('mute').textContent='Silenciar microfone';
+ if(db.pending&&!$('go').dataset.c){$('go').dataset.c=1;$('go').textContent='Começar mesmo assim';state('A aula de '+br(db.pending.date)+' ainda está sem relatório. Toque em Tentar de novo, ou em Começar mesmo assim para descartá-la.',true);$('repBox').classList.remove('hide');$('retryRep').classList.remove('hide');return}
+ delete $('go').dataset.c;$('go').textContent='Começar aula';if(db.pending){delete db.pending;save(true)}
+ card=buildCard();log=[];$('log').textContent='';setupIdx=0;handle=null;retries=0;reconnecting=false;t0=0;ended=false;warned=false;muted=false;$('mute').textContent='Silenciar microfone';
  $('repBox').classList.add('hide');$('go').disabled=true;state('Pedindo acesso ao microfone...');
  try{ctxOut=new AudioContext({sampleRate:24000});await ctxOut.resume();await startMic()}
  catch(e){state('Não consegui usar o microfone: '+e.message,true);cleanup();resetButtons();return}
@@ -385,22 +424,29 @@ async function gen(model,body){
 async function finish(){
  if(!card)return;const cd=card;card=null;ended=true;
  cleanup();resetButtons();$('end').disabled=true;
- if(!log.length){state('Aula encerrada sem conversa. Nada foi registrado.');return}
- state('Gerando o relatório...');
- const transcript=log.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n');
+ const talk=log.filter(l=>l.who!=='note');
+ if(!talk.length){state('Aula encerrada sem conversa. Nada foi registrado.');return}
+ db.pending={date:today(),card:cd.text,path:cd.path,transcript:clean(talk.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n'))};save(true);
+ await runReport()}
+function clean(t){return t.replace(/<[^>\n]{0,40}>/g,' ').replace(/[^\u0000-\u024f\u2010-\u2027\n]+/g,' [?] ').replace(/[ \t]*\[\?\](?:[ \t]*\[\?\])*[ \t]*/g,' [?] ').replace(/[ \t]{2,}/g,' ')}
+let repBusy=false;
+async function runReport(){
+ const p=db.pending;if(!p||repBusy)return;repBusy=true;try{await runReport1(p)}finally{repBusy=false}}
+async function runReport1(p){
+ $('retryRep').classList.add('hide');state('Gerando o relatório...');
  const known=db.items.filter(active).map(i=>i.id+' | '+i.cat+' | correct: "'+i.correct+'"').join('\n')||'none';
- const ask=`You are an expert English teacher reviewing a voice lesson transcript (speech-to-text, so ignore small transcription glitches and punctuation).
+ const ask=`You are an expert English teacher reviewing a voice lesson transcript (speech-to-text, so ignore transcription glitches, "[?]" marks and punctuation; Portuguese words are the student asking for help).
 STUDENT CARD used in this lesson:
-${cd.text}
+${p.card}
 
 ACTIVE ITEMS IN THE ERROR LOG (for matching):
 ${known}
 
 TRANSCRIPT:
-${transcript}
+${p.transcript}
 
 Return ONLY JSON with this shape:
-{"date":"${today()}","path":"track / scenario / level actually practiced","scores":{"fluency":1-5,"grammar":1-5,"vocabulary":1-5,"pronunciation":1-5,"interaction":1-5},
+{"date":"${p.date}","path":"track / scenario / level actually practiced","scores":{"fluency":1-5,"grammar":1-5,"vocabulary":1-5,"pronunciation":1-5,"interaction":1-5},
 "review_results":[{"id":"ID from DUE REVIEWS","result":"PASS|FAIL|SKIPPED","said":"what the student said if FAIL"}],
 "spontaneous":[{"id":"ID from the card","result":"ERROR|CORRECT","said":"..."}],
 "new_errors":[{"category":"grammar|vocabulary|pronunciation|fluency","said":"...","correct":"...","example":"a model sentence in the student's work context","times":1,"matches_id":"ID of an active item with the same rule, or empty"}],
@@ -408,13 +454,16 @@ Return ONLY JSON with this shape:
 "other_errors":["minor error -> correct form"],
 "next_step":"stay at this level or move up",
 "goal":"one sentence goal for next session"}
-Rules: review_results must list every DUE REVIEWS item; use the coach's "Item X: pass/not yet" lines; if an item was never tested, SKIPPED. Spontaneous = only errors or correct uses of card items during the rest of the lesson. new_errors: max 5, most important first (blocks understanding, repeated, hurts professional image); pronunciation errors only when the coach corrected a pronunciation. new_vocabulary: max 5 words the student needed but did not know. Everything in English.`;
+Rules: review_results must list every DUE REVIEWS item; use the coach's "Item X: pass/not yet" lines; if an item was never tested (for example the lesson was cut short), SKIPPED. Spontaneous = only errors or correct uses of card items during the rest of the lesson. new_errors: max 5, most important first (blocks understanding, repeated, hurts professional image); pronunciation errors only when the coach corrected a pronunciation. new_vocabulary: max 5 words the student needed but did not know. Everything in English.`;
  let rep=null,err='';
- const models=[$('repModel').value,'gemini-2.5-flash-lite','gemini-2.5-flash'].filter((v,i,a)=>v&&a.indexOf(v)===i);
- for(const m of models){try{const t=await gen(m,{contents:[{role:'user',parts:[{text:ask}]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}});rep=JSON.parse(t.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g,''));break}catch(e){err=e.message}}
- if(!rep){state('Não consegui gerar o relatório ('+err+'). A transcrição está acima; copie e cole no Claude.',true);
-  $('repBox').classList.remove('hide');$('changes').textContent='';$('rep').textContent=transcript;return}
- const notes=applyReport(rep,cd);
+ const models=[$('repModel').value,...REP_DEFAULT].filter((v,i,a)=>v&&!OLD.test(v)&&a.indexOf(v)===i);
+ for(const m of models){try{const t=await gen(m,{contents:[{role:'user',parts:[{text:ask}]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}});rep=JSON.parse(t.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g,''));break}catch(e){err=m+': '+e.message}}
+ if(!rep){state('Não consegui gerar o relatório ('+err+'). A aula ficou guardada: toque em Tentar de novo.',true);
+  $('repBox').classList.remove('hide');$('changes').textContent='';$('rep').textContent=p.transcript;$('retryRep').classList.remove('hide');return}
+ if(db.pending!==p)return;
+ rep.date=p.date;
+ delete db.pending;delete $('go').dataset.c;$('go').textContent='Começar aula';
+ const notes=applyReport(rep,{path:p.path});
  $('rep').textContent=reportText(rep);
  const ch=$('changes');ch.textContent='';const ul=document.createElement('ul');
  for(const n of notes){const li=document.createElement('li');li.textContent=n;ul.append(li)}
@@ -449,7 +498,7 @@ function render(){
  const last=db.history[db.history.length-1];
  if(last&&last.path&&!$('scen').dataset.touched){const t=String(last.path).split(' / ');const o=[...$('track').options].find(x=>t[0]&&t[0].startsWith(x.value.slice(0,2)));if(o)$('track').value=o.value;const lv=[...$('level').options].find(x=>t[2]&&t[2].startsWith(x.value.slice(0,2)));if(lv)$('level').value=lv.value}}
 function fillModels(live,rep){
- const L=$('liveModel'),R=$('repModel');const sl=db.settings.live||'gemini-3.8-live',sr=db.settings.rep||'gemini-2.5-flash-lite';
+ const L=$('liveModel'),R=$('repModel');const sl=db.settings.live||'gemini-3.8-live',sr=db.settings.rep||REP_DEFAULT[0];
  L.textContent='';R.textContent='';
  for(const m of live){const o=document.createElement('option');o.value=o.textContent=m;L.append(o)}
  for(const m of rep){const o=document.createElement('option');o.value=o.textContent=m;R.append(o)}
@@ -462,9 +511,10 @@ async function testKey(){
   if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
   setKey(k);$('key').value='';
   const ms=(j.models||[]);const nm=m=>m.name.replace('models/','');
-  let live=ms.filter(m=>(m.supportedGenerationMethods||[]).includes('bidiGenerateContent')&&/live|native-audio/.test(m.name)&&!/translate/.test(m.name)).map(nm);
-  let rep=ms.filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')&&/flash/.test(m.name)&&!/image|tts|audio|live/.test(m.name)).map(nm);
-  if(!live.length)live=['gemini-3.8-live'];if(!rep.length)rep=['gemini-2.5-flash-lite'];
+  let live=ms.filter(m=>(m.supportedGenerationMethods||[]).includes('bidiGenerateContent')&&/live|native-audio/.test(m.name)&&!/translate|transcribe/.test(m.name)&&!OLD.test(m.name)).map(nm);
+  let rep=ms.filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')&&/flash/.test(m.name)&&!/image|tts|audio|live|preview/.test(m.name)&&!OLD.test(m.name)).map(nm);
+  if(!live.length)live=[...LIVE_DEFAULT];if(!rep.length)rep=[...REP_DEFAULT];
+  rep.sort((a,b)=>{const r=x=>{const i=REP_DEFAULT.indexOf(x);return i<0?9:i};return r(a)-r(b)});
   live.sort((a,b)=>(b==='gemini-3.8-live')-(a==='gemini-3.8-live'));
   db.settings.models={live,rep};save(true);fillModels(live,rep);
   $('keyInfo').textContent='Chave salva neste navegador. '+live.length+' modelo(s) de voz disponível(is).';
@@ -504,18 +554,35 @@ function restore(txt){
 $('imp').onclick=()=>restore($('impTxt').value);
 $('impTxt').oninput=()=>{delete $('imp').dataset.c;$('imp').textContent='Restaurar'};
 $('impFile').onchange=async()=>{const f=$('impFile').files[0];if(!f)return;const t=await f.text();$('impTxt').value=t;delete $('imp').dataset.c;restore(t)};
-$('wipe').onclick=()=>{db={items:[],history:[],settings:{}};save();setKey('');$('about').value='';render();fillModels(['gemini-3.8-live'],['gemini-2.5-flash-lite'])};
+$('wipe').onclick=()=>{db={items:[],history:[],settings:{}};save();setKey('');$('about').value='';render();fillModels(LIVE_DEFAULT,REP_DEFAULT)};
 
 document.addEventListener('visibilitychange',()=>{if(!card||ended||!stream)return;
  if(document.visibilityState==='visible'){keepAwake();if(ready)state('Conectado. Pode falar.')}});
 if(!window.isSecureContext||!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia))state('Este endereço não libera o microfone. Abra o app pelo link https.',true);
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 load();
-const ms=db.settings.models||{live:['gemini-3.8-live','gemini-3.1-flash-live-preview','gemini-2.5-flash-native-audio-preview-12-2025'],rep:['gemini-2.5-flash-lite','gemini-2.5-flash']};
+{const st=db.settings;let ch=false;
+ if(st.models){for(const k of['live','rep']){const a=Array.isArray(st.models[k])?st.models[k]:[];const f=a.filter(m=>!OLD.test(m));if(f.length!==a.length||a!==st.models[k]){st.models[k]=f;ch=true}}
+  if(!st.models.live.length)st.models.live=[...LIVE_DEFAULT];for(const m of REP_DEFAULT.slice().reverse())if(!st.models.rep.includes(m)){st.models.rep.unshift(m);ch=true}}
+ for(const k of['live','rep'])if(st[k]&&OLD.test(st[k])){delete st[k];ch=true}
+ if(ch)save(true)}
+const ms=db.settings.models||{live:LIVE_DEFAULT,rep:REP_DEFAULT};
 fillModels(ms.live,ms.rep);
 if(getKey())$('keyInfo').textContent='Chave salva neste navegador.';
 $('about').value=db.settings.about||'';
 render();
+$('retryRep').onclick=()=>runReport();
+$('pasteDate').value=today();
+$('pasteGo').onclick=()=>{const t=$('pasteTxt').value.trim();if(!/(COACH|STUDENT)\s*:/i.test(t)){$('regInfo').textContent='Cole a transcrição com as linhas COACH: e STUDENT:.';return}
+ if(!getKey()){$('regInfo').textContent='Salve sua chave em Configurações primeiro.';return}
+ if(card){$('regInfo').textContent='Termine a aula atual primeiro.';return}
+ if(repBusy){$('regInfo').textContent='Aguarde o relatório que está sendo gerado.';return}
+ if(db.pending&&!$('pasteGo').dataset.c){$('pasteGo').dataset.c=1;$('pasteGo').textContent='Substituir mesmo assim';$('regInfo').textContent='A aula de '+br(db.pending.date)+' ainda está sem relatório. Toque em Tentar de novo, ou toque outra vez aqui para descartá-la.';return}
+ delete $('pasteGo').dataset.c;$('pasteGo').textContent='Gerar relatório';
+ const d=/^\d{4}-\d{2}-\d{2}$/.test($('pasteDate').value)?$('pasteDate').value:today();const c=buildCard();
+ db.pending={date:d,card:c.text.replace(/^Date: .*$/m,'Date: '+d),path:c.path,transcript:clean(t)};save(true);$('pasteTxt').value='';
+ window.scrollTo({top:0,behavior:'smooth'});runReport()};
+if(db.pending){$('repBox').classList.remove('hide');$('rep').textContent=db.pending.transcript;$('retryRep').classList.remove('hide');state('A aula de '+br(db.pending.date)+' ficou sem relatório. Toque em Tentar de novo.',true)}
 window.__coach={applyReport,buildCard,db:()=>db,setDb:o=>{db=o;save();render()},addDays};
 }
 </script>
