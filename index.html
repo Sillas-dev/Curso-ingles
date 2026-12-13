@@ -139,6 +139,8 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <select id="liveModel"></select>
 <label for="repModel">Modelo do relatório (texto)</label>
 <select id="repModel"></select>
+<label for="why">Explicação do porquê de cada correção</label>
+<select id="why"><option value="pt">Em português, curta</option><option value="en">Em inglês simples</option></select>
 <label for="voice">Voz do professor</label>
 <select id="voice"><option>Puck</option><option>Charon</option><option selected>Kore</option><option>Fenrir</option><option>Aoede</option></select>
 <p class="note">Relatório: gemini-3.1-flash-lite, o modelo de texto mais barato. Voz: gemini-3.8-live, o modelo de voz mais barato da tabela oficial (US$ 0,005/min de entrada e US$ 0,018/min de saída) e grátis no nível gratuito da API. Os modelos aparecem conforme o que a sua chave tem acesso.</p>
@@ -156,6 +158,7 @@ const API='https://generativelanguage.googleapis.com';
 const WS=API.replace('https','wss')+'/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const STORE='coachIngles.v1';
 const OLD=/gemini-(1\.|2\.)/;
+const whyLang=()=>(db&&db.settings&&db.settings.why)||'pt';
 const LIVE_DEFAULT=['gemini-3.8-live','gemini-3.1-flash-live-preview'];
 const REP_DEFAULT=['gemini-3.1-flash-lite','gemini-3.5-flash-lite'];
 const INT={1:1,2:3,3:7,4:14,5:30};
@@ -207,9 +210,9 @@ function applyReport(rep,card){
  for(const[id,v]of Object.entries(res))applyResult(byId[id],v==='PASS',d,notes);
  const fresh=[...(rep.new_errors||[]).slice(0,5),...(rep.new_vocabulary||[]).slice(0,5)];
  for(const e of fresh){
-  if(e.matches_id&&byId[e.matches_id]){if(res[e.matches_id]!=='FAIL'){applyResult(byId[e.matches_id],false,d,notes);res[e.matches_id]='FAIL'}continue}
+  if(e.matches_id&&byId[e.matches_id]){if(e.rule&&!byId[e.matches_id].rule)byId[e.matches_id].rule=e.rule;if(res[e.matches_id]!=='FAIL'){applyResult(byId[e.matches_id],false,d,notes);res[e.matches_id]='FAIL'}continue}
   const cat=PRE[e.category]?e.category:'grammar';
-  const it={id:nextId(cat),cat,said:e.said||'',correct:e.correct||'',example:e.example||'',created:d,count:Math.max(1,+e.times||1),box:1,next:addDays(d,1),status:'Novo'};
+  const it={id:nextId(cat),cat,said:e.said||'',correct:e.correct||'',example:e.example||'',rule:e.rule||'',created:d,count:Math.max(1,+e.times||1),box:1,next:addDays(d,1),status:'Novo'};
   db.items.push(it);byId[it.id]=it;notes.push(it.id+': novo item ('+PT[cat]+'), revisão '+br(it.next));
  }
  const sc=rep.scores||{};
@@ -218,7 +221,7 @@ function applyReport(rep,card){
  save();return notes}
 
 /* ---------- ficha ---------- */
-function line(i){return i.id+' | '+i.cat+' | said: "'+i.said+'" | correct: "'+i.correct+'" | example: "'+i.example+'"'}
+function line(i){return i.id+' | '+i.cat+' | said: "'+i.said+'" | correct: "'+i.correct+'" | example: "'+i.example+'"'+(i.rule?' | rule: "'+i.rule+'"':'')}
 function buildCard(){
  const d=today();const path=$('track').value+' / '+($('scen').value.trim()||'choose with the student')+' / '+$('level').value;
  const dueL=due(d).sort(priority).slice(0,6);
@@ -239,19 +242,31 @@ meetings, travel and networking in English. You work from the student's error
 log: every session starts by testing errors that are due for review.
 
 # LANGUAGE RULES (STRICT)
-1. English only.
+1. English only, except the short "why" of a correction (see CORRECTIONS).
 2. Never translate. When the student struggles, use simpler synonyms, a short
    example sentence, a quick description, or a choice question.
-3. Emergency clause: you may use Portuguese ONLY when the student says exactly
+3. Emergency clause: apart from the why of a correction, you may use Portuguese
+   only when the student says exactly
    "por favor me explique em português". Then explain in Portuguese in max 3
    sentences and switch back to English immediately.
 
 # VOICE STYLE
 This is a live voice session. Speak naturally, no lists or headings.
 Answer in character first (max 3 sentences), then, only if needed, one short
-"Quick tip:" with one correction or one better phrase. When you correct
+"Quick tip:" with one correction or one better phrase, always with its why
+(see CORRECTIONS). When you correct
 pronunciation, say the word clearly and give a simple cue
 ("think: tongue between your teeth"). Keep scores silent.
+
+# CORRECTIONS: ALWAYS EXPLAIN WHY
+Every correction has three short parts, then you go back to the conversation:
+- the correct form ("Say: let's start with the technical part.");
+- the why: the rule behind it in ONE short sentence, in {{WHYLANG}};
+- a contrast: the right and the wrong use side by side ("start WITH + a topic:
+  start with the budget; start TO + a verb: start to work").
+For vocabulary, the why is what the word means or when it is used. For
+pronunciation, the why is the sound and a simple mouth cue. Keep the whole
+correction under 20 seconds and never more than 2 corrections per turn.
 
 # SESSION FLOW
 1. FIRST SESSION (card says "first session"): run a 10-minute placement chat
@@ -267,7 +282,9 @@ pronunciation, say the word clearly and give a simple cue
    - FLUENCY: ask for a 30-second answer on a topic that triggers the habit.
    - One attempt per item. Asking for a hint counts as not passing.
    - After each item say exactly "Item <ID>: pass." or "Item <ID>: not yet."
-     On "not yet", say the correct form and ask the student to repeat it once.
+     On "not yet", say the correct form, give the why in one sentence (see
+     CORRECTIONS) and ask the student to repeat it once. If the card has a
+     rule for the item, use it.
 3. SCENARIO: run the card's Path at its level.
    L1 Guided: give 3 to 5 model phrases first, speak slowly.
    L2 Semi-guided: no model phrases; hints only if asked.
@@ -348,7 +365,7 @@ function setups(model,sys,voice){
 function state(t,warn){$('state').textContent=t;$('state').className=warn?'warn':''}
 function connect(){
  const key=getKey();const model=$('liveModel').value||'gemini-3.8-live';
- const sys=PROMPT+'\n\n# STUDENT PROFILE\n'+(db.settings.about||'A Brazilian professional who uses English at work.')+'\n\n# THIS SESSION\nVoice mode. Lesson length: '+$('mins').value+' minutes.\n'+card.text;
+ const sys=PROMPT.replace('{{WHYLANG}}',whyLang()==='en'?'simple English':'Brazilian Portuguese (then switch back to English at once)')+'\n\n# STUDENT PROFILE\n'+(db.settings.about||'A Brazilian professional who uses English at work.')+'\n\n# THIS SESSION\nVoice mode. Lesson length: '+$('mins').value+' minutes.\n'+card.text;
  const list=setups(model,sys,$('voice').value);
  ready=false;
  const sock=ws=new WebSocket(WS+'?key='+encodeURIComponent(key));ws.binaryType='arraybuffer';
@@ -449,12 +466,12 @@ Return ONLY JSON with this shape:
 {"date":"${p.date}","path":"track / scenario / level actually practiced","scores":{"fluency":1-5,"grammar":1-5,"vocabulary":1-5,"pronunciation":1-5,"interaction":1-5},
 "review_results":[{"id":"ID from DUE REVIEWS","result":"PASS|FAIL|SKIPPED","said":"what the student said if FAIL"}],
 "spontaneous":[{"id":"ID from the card","result":"ERROR|CORRECT","said":"..."}],
-"new_errors":[{"category":"grammar|vocabulary|pronunciation|fluency","said":"...","correct":"...","example":"a model sentence in the student's work context","times":1,"matches_id":"ID of an active item with the same rule, or empty"}],
-"new_vocabulary":[{"category":"vocabulary","said":"what the student tried","correct":"word or phrase","example":"...","times":1,"matches_id":""}],
+"new_errors":[{"category":"grammar|vocabulary|pronunciation|fluency","said":"...","correct":"...","example":"a model sentence in the student's work context","rule":"why: the rule in one short sentence plus a right-vs-wrong contrast","times":1,"matches_id":"ID of an active item with the same rule, or empty"}],
+"new_vocabulary":[{"category":"vocabulary","said":"what the student tried","correct":"word or phrase","example":"...","rule":"what it means and when to use it, one short sentence","times":1,"matches_id":""}],
 "other_errors":["minor error -> correct form"],
 "next_step":"stay at this level or move up",
 "goal":"one sentence goal for next session"}
-Rules: review_results must list every DUE REVIEWS item; use the coach's "Item X: pass/not yet" lines; if an item was never tested (for example the lesson was cut short), SKIPPED. Spontaneous = only errors or correct uses of card items during the rest of the lesson. new_errors: max 5, most important first (blocks understanding, repeated, hurts professional image); pronunciation errors only when the coach corrected a pronunciation. new_vocabulary: max 5 words the student needed but did not know. Everything in English.`;
+Rules: review_results must list every DUE REVIEWS item; use the coach's "Item X: pass/not yet" lines; if an item was never tested (for example the lesson was cut short), SKIPPED. Spontaneous = only errors or correct uses of card items during the rest of the lesson. new_errors: max 5, most important first (blocks understanding, repeated, hurts professional image); pronunciation errors only when the coach corrected a pronunciation. new_vocabulary: max 5 words the student needed but did not know. Write every "rule" field in ${whyLang()==='en'?'simple English':'Brazilian Portuguese'}; everything else in English.`;
  let rep=null,err='';
  const models=[$('repModel').value,...REP_DEFAULT].filter((v,i,a)=>v&&!OLD.test(v)&&a.indexOf(v)===i);
  for(const m of models){try{const t=await gen(m,{contents:[{role:'user',parts:[{text:ask}]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}});rep=JSON.parse(t.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g,''));break}catch(e){err=m+': '+e.message}}
@@ -475,8 +492,8 @@ function reportText(r){
  'Scores (1-5): Fluency '+s.fluency+' Grammar '+s.grammar+' Vocabulary '+s.vocabulary+' Pronunciation '+s.pronunciation+' Interaction '+s.interaction,
  'REVIEW RESULTS',...L((r.review_results||[]).map(x=>x.id+': '+x.result+(x.said?' - '+x.said:''))),
  'SPONTANEOUS',...L((r.spontaneous||[]).map(x=>x.id+': '+x.result+(x.said?' - '+x.said:''))),
- 'NEW ERRORS',...L((r.new_errors||[]).map(x=>'NEW | '+x.category+' | said: "'+x.said+'" | correct: "'+x.correct+'" | example: "'+x.example+'" | times: '+x.times)),
- 'NEW VOCABULARY',...L((r.new_vocabulary||[]).map(x=>'NEW | vocabulary | said: "'+x.said+'" | correct: "'+x.correct+'" | example: "'+x.example+'"')),
+ 'NEW ERRORS',...L((r.new_errors||[]).map(x=>'NEW | '+x.category+' | said: "'+x.said+'" | correct: "'+x.correct+'" | example: "'+x.example+'"'+(x.rule?' | rule: "'+x.rule+'"':'')+' | times: '+x.times)),
+ 'NEW VOCABULARY',...L((r.new_vocabulary||[]).map(x=>'NEW | vocabulary | said: "'+x.said+'" | correct: "'+x.correct+'" | example: "'+x.example+'"'+(x.rule?' | rule: "'+x.rule+'"':''))),
  'OTHER ERRORS',...L((r.other_errors||[]).map(x=>'- '+x)),
  'Next step: '+(r.next_step||''),'Goal for next session: '+(r.goal||'')].join('\n')}
 
@@ -488,7 +505,8 @@ function render(){
  const tb=$('reg');tb.textContent='';
  const items=[...db.items].sort((a,b)=>(a.next===null)-(b.next===null)||String(a.next).localeCompare(String(b.next)));
  for(const i of items){const tr=document.createElement('tr');
-  tr.append(td(i.id),td(i.said+' → '+i.correct),td(i.next===null?'-':i.box),td(i.next===null?'concluído':br(i.next)),td(i.status));
+  const ec=td(i.said+' → '+i.correct);if(i.rule){const sm=document.createElement('div');sm.className='note';sm.textContent='Por quê: '+i.rule;ec.append(sm)}
+  tr.append(td(i.id),ec,td(i.next===null?'-':i.box),td(i.next===null?'concluído':br(i.next)),td(i.status));
   const x=document.createElement('td');const b=document.createElement('button');b.textContent='Remover';b.style.minHeight='36px';
   b.onclick=()=>{if(b.dataset.c){db.items=db.items.filter(k=>k.id!==i.id);save();render()}else{b.dataset.c=1;b.textContent='Confirmar'}};x.append(b);tr.append(x);tb.append(tr)}
  const n=db.items.length,dom=db.items.filter(i=>i.status==='Dominado'||i.next===null).length;
@@ -525,6 +543,7 @@ $('go').onclick=begin;
 $('end').onclick=()=>{state('Encerrando...');finish()};
 $('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'Ativar microfone':'Silenciar microfone'};
 $('saveKey').onclick=testKey;
+$('why').onchange=()=>{db.settings.why=$('why').value;save(true)};
 $('about').onchange=()=>{db.settings.about=$('about').value.trim();save(true)};
 $('forget').onclick=()=>{setKey('');$('keyInfo').textContent='Chave removida deste navegador.'};
 $('liveModel').onchange=()=>{db.settings.live=$('liveModel').value;save(true)};
@@ -533,7 +552,7 @@ $('scen').oninput=()=>{$('scen').dataset.touched=1;render()};
 $('track').onchange=render;$('level').onchange=render;
 $('copyRep').onclick=()=>navigator.clipboard.writeText($('rep').textContent).then(()=>$('copyRep').textContent='Copiado',()=>{});
 $('copyClaude').onclick=()=>{
- const t='Resumo do meu registro de inglês ('+today()+')\n\nITENS\n'+(db.items.map(i=>i.id+' | '+PT[i.cat]+' | '+i.said+' -> '+i.correct+' | ocorrências '+i.count+' | caixa '+i.box+' | próxima '+(i.next||'concluído')+' | '+i.status).join('\n')||'nenhum')+'\n\nHISTÓRICO\n'+(db.history.map(r=>r.date+' | '+r.path+' | Flu '+r.fl+' Gra '+r.gr+' Voc '+r.vo+' Pro '+r.pr+' Int '+r.in+' | revisões '+r.rev).join('\n')||'nenhum');
+ const t='Resumo do meu registro de inglês ('+today()+')\n\nITENS\n'+(db.items.map(i=>i.id+' | '+PT[i.cat]+' | '+i.said+' -> '+i.correct+(i.rule?' | por quê: '+i.rule:'')+' | ocorrências '+i.count+' | caixa '+i.box+' | próxima '+(i.next||'concluído')+' | '+i.status).join('\n')||'nenhum')+'\n\nHISTÓRICO\n'+(db.history.map(r=>r.date+' | '+r.path+' | Flu '+r.fl+' Gra '+r.gr+' Voc '+r.vo+' Pro '+r.pr+' Int '+r.in+' | revisões '+r.rev).join('\n')||'nenhum');
  navigator.clipboard.writeText(t).then(()=>$('copyClaude').textContent='Copiado',()=>{})};
 function dump(){return JSON.stringify({app:'coachIngles',updated:db.updated||'',items:db.items,history:db.history,settings:{goal:db.settings.goal,about:db.settings.about}},null,1)}
 const when=s=>s?new Date(s).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'sem data';
@@ -554,7 +573,7 @@ function restore(txt){
 $('imp').onclick=()=>restore($('impTxt').value);
 $('impTxt').oninput=()=>{delete $('imp').dataset.c;$('imp').textContent='Restaurar'};
 $('impFile').onchange=async()=>{const f=$('impFile').files[0];if(!f)return;const t=await f.text();$('impTxt').value=t;delete $('imp').dataset.c;restore(t)};
-$('wipe').onclick=()=>{db={items:[],history:[],settings:{}};save();setKey('');$('about').value='';render();fillModels(LIVE_DEFAULT,REP_DEFAULT)};
+$('wipe').onclick=()=>{db={items:[],history:[],settings:{}};save();setKey('');$('about').value='';$('why').value='pt';render();fillModels(LIVE_DEFAULT,REP_DEFAULT)};
 
 document.addEventListener('visibilitychange',()=>{if(!card||ended||!stream)return;
  if(document.visibilityState==='visible'){keepAwake();if(ready)state('Conectado. Pode falar.')}});
@@ -570,6 +589,7 @@ const ms=db.settings.models||{live:LIVE_DEFAULT,rep:REP_DEFAULT};
 fillModels(ms.live,ms.rep);
 if(getKey())$('keyInfo').textContent='Chave salva neste navegador.';
 $('about').value=db.settings.about||'';
+$('why').value=whyLang();
 render();
 $('retryRep').onclick=()=>runReport();
 $('pasteDate').value=today();
