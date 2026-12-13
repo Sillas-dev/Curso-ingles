@@ -24,6 +24,8 @@ h2{margin:0 0 10px;font:600 20px/1.2 "Space Grotesk",Inter,sans-serif}
 label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
 input,select,textarea{width:100%;font:16px Inter,sans-serif;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 textarea{min-height:90px}
+label.chk{display:flex;gap:8px;align-items:flex-start;color:var(--ink)}label.chk input{width:auto;margin-top:3px}
+#typeRow input{flex:1 1 200px;width:auto}
 button{font:600 16px Inter,sans-serif;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 button.main{background:var(--blue);color:#fff;border-color:var(--blue)}
 button.stop{background:var(--bad);color:#fff;border-color:var(--bad)}
@@ -71,7 +73,9 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <button id="go" class="main">Começar aula</button>
 <button id="end" class="stop" disabled>Encerrar e gerar relatório</button>
 <button id="mute" disabled>Silenciar microfone</button>
+<button id="talk" class="main hide" disabled>Aperte para falar</button>
 </div>
+<div id="typeRow" class="row hide" style="margin-top:8px"><input id="typed" placeholder="Ou digite sua resposta em inglês" autocomplete="off"><button id="send" disabled>Enviar</button></div>
 <p class="note">Use fone de ouvido para o professor não ouvir a própria voz. No celular, deixe esta tela aberta durante a aula.</p>
 </div>
 <div class="grid2">
@@ -80,6 +84,8 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <div><label for="level">Nível</label>
 <select id="level"><option>L1 Guided</option><option>L2 Semi-guided</option><option>L3 Free</option><option>L4 Pressure</option></select></div>
 <div><label for="scen">Cenário (opcional)</label><input id="scen" placeholder="ex.: project status update"></div>
+<div><label for="mode">Modo da aula</label>
+<select id="mode"><option value="live">Voz ao vivo (Live)</option><option value="eco">Econômico (voz do navegador)</option></select></div>
 <div><label for="mins">Duração</label>
 <select id="mins"><option value="15">15 min</option><option value="20" selected>20 min</option><option value="25">25 min</option><option value="30">30 min</option></select></div>
 </div>
@@ -92,7 +98,12 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <h2>Relatório da aula</h2>
 <div id="changes"></div>
 <pre id="rep"></pre>
-<div class="row"><button id="retryRep" class="main hide">Tentar de novo</button><button id="copyRep">Copiar relatório</button></div>
+<div class="row"><button id="retryRep" class="main hide">Tentar de novo</button><button id="copyPro" class="hide">Copiar para o Gemini Pro</button><button id="copyRep">Copiar relatório</button></div>
+<details id="proBox" class="hide"><summary>Colar a resposta do Gemini Pro</summary>
+<p class="note">No app do Gemini, cole o texto copiado e envie. Depois copie a resposta inteira e cole aqui.</p>
+<textarea id="proTxt" placeholder="Cole aqui a resposta do Gemini"></textarea>
+<div class="row" style="margin-top:8px"><button id="proGo" class="main">Aplicar relatório</button></div>
+</details>
 </section>
 </div>
 <div style="display:grid;gap:16px;align-content:start">
@@ -143,7 +154,13 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <select id="why"><option value="pt">Em português, curta</option><option value="en">Em inglês simples</option></select>
 <label for="voice">Voz do professor</label>
 <select id="voice"><option>Puck</option><option>Charon</option><option selected>Kore</option><option>Fenrir</option><option>Aoede</option></select>
-<p class="note">Relatório: gemini-3.1-flash-lite, o modelo de texto mais barato. Voz: gemini-3.8-live, o modelo de voz mais barato da tabela oficial (US$ 0,005/min de entrada e US$ 0,018/min de saída) e grátis no nível gratuito da API. Os modelos aparecem conforme o que a sua chave tem acesso.</p>
+<label class="chk"><input type="checkbox" id="vad" checked> Não enviar silêncio na aula ao vivo (economiza)</label>
+<label class="chk"><input type="checkbox" id="barge"> Poder interromper o professor na aula ao vivo (gasta mais: o microfone fica ligado enquanto ele fala)</label>
+<label for="ecoVoice">Voz do professor no Modo Econômico</label>
+<select id="ecoVoice"><option value="">Padrão do aparelho (inglês)</option></select>
+<label for="repMode">Relatório da aula</label>
+<select id="repMode"><option value="api">Automático pela API (1 pedido por aula)</option><option value="pro">Pelo Gemini Pro, copiando e colando (não usa a API)</option></select>
+<p class="note">Relatório: gemini-3.1-flash-lite, o modelo de texto mais barato. Voz: gemini-3.8-live, o modelo de voz mais barato da tabela oficial (US$ 0,005/min de entrada e US$ 0,018/min de saída) e grátis no nível gratuito da API. Os modelos aparecem conforme o que a sua chave tem acesso. O Modo Econômico usa o reconhecimento e a voz do navegador e o modelo do relatório para o texto, sem gastar a cota da voz ao vivo.</p>
 <details><summary>Apagar tudo</summary>
 <p class="note">Remove o registro, o histórico e a chave deste navegador. Baixe um backup antes.</p>
 <button id="wipe" class="stop">Apagar registro e histórico</button>
@@ -226,7 +243,7 @@ function buildCard(){
  const d=today();const path=$('track').value+' / '+($('scen').value.trim()||'choose with the student')+' / '+$('level').value;
  const dueL=due(d).sort(priority).slice(0,6);
  const ids=new Set(dueL.map(i=>i.id));
- const watch=db.items.filter(i=>active(i)&&!ids.has(i.id)&&i.status!=='Dominado').sort((a,b)=>(b.last||b.created)>(a.last||a.created)?1:-1).slice(0,10);
+ const watch=db.items.filter(i=>active(i)&&!ids.has(i.id)&&i.status!=='Dominado').sort((a,b)=>(b.last||b.created)>(a.last||a.created)?1:-1).slice(0,5);
  const first=!db.items.length&&!db.history.length;
  let t='STUDENT CARD\nDate: '+d+'\nPath: '+path+'\nGoal: '+(db.settings.goal||'none')+'\n';
  if(first)t+='first session\n';
@@ -308,7 +325,7 @@ correction under 20 seconds and never more than 2 corrections per turn.
 "hint", "easier", "harder", "switch", "repeat", "review again".`;
 
 /* ---------- áudio ---------- */
-let curModel='',tried=new Set(),over=0,qmin=0,fresh=false,stable=false,handle=null,retries=0,reconnecting=false,rt=null,wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
+let talking=false,pre=[],preLen=0,floor=0.005,lastVoice=0,playEnd=0,ecoOn=false,ecoBusy=false,ecoHist=[],ecoSum='',ecoTime=false,rec=null,recOn=false,ecoVoices=[],curModel='',tried=new Set(),over=0,qmin=0,fresh=false,stable=false,handle=null,retries=0,reconnecting=false,rt=null,wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
 function b64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 function unb64(s){const b=atob(s);const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
 const WORK=`class C extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('cap',C)`;
@@ -320,21 +337,37 @@ async function startMic(){
  const url=URL.createObjectURL(new Blob([WORK],{type:'text/javascript'}));
  await ctxIn.audioWorklet.addModule(url);
  node=new AudioWorkletNode(ctxIn,'cap');
- node.port.onmessage=e=>{if(muted||!ready||!ws||ws.readyState!==1)return;acc.push(e.data);accLen+=e.data.length;
-  if(accLen>=inRate/10){const pcm=new Int16Array(accLen);let o=0;for(const a of acc){for(let i=0;i<a.length;i++){const v=Math.max(-1,Math.min(1,a[i]));pcm[o++]=v<0?v*0x8000:v*0x7fff}}acc=[];accLen=0;
-   ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(pcm.buffer),mimeType:'audio/pcm;rate='+inRate}}}))}};
+ node.port.onmessage=e=>onChunk(e.data);
  src.connect(node);
  const g=ctxIn.createGain();g.gain.value=0;node.connect(g).connect(ctxIn.destination)}
+function flushMic(){
+ if(!accLen||!ws||ws.readyState!==1){acc=[];accLen=0;return}
+ const pcm=new Int16Array(accLen);let o=0;for(const a of acc){for(let i=0;i<a.length;i++){const v=Math.max(-1,Math.min(1,a[i]));pcm[o++]=v<0?v*0x8000:v*0x7fff}}acc=[];accLen=0;
+ ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(pcm.buffer),mimeType:'audio/pcm;rate='+inRate}}}))}
+function pushMic(c){acc.push(c);accLen+=c.length;if(accLen>=inRate/10)flushMic()}
+function vadReset(){
+ if(talking&&ready&&ws&&ws.readyState===1){flushMic();ws.send(JSON.stringify({realtimeInput:{audioStreamEnd:true}}))}
+ talking=false;pre=[];preLen=0;acc=[];accLen=0}
+function onChunk(c){
+ if(muted||!ready||!ws||ws.readyState!==1){vadReset();return}
+ const now=performance.now();
+ if(!db.settings.barge&&(playing.length||now-playEnd<300)){vadReset();return}
+ if(db.settings.vad===false){pushMic(c);return}
+ let q=0;for(let i=0;i<c.length;i++)q+=c[i]*c[i];const rms=Math.sqrt(q/(c.length||1));
+ if(!talking)floor=floor*0.98+rms*0.02;
+ if(rms>Math.max(0.008,floor*3)){if(!talking){talking=true;for(const x of pre)pushMic(x);pre=[];preLen=0}lastVoice=now;pushMic(c);return}
+ if(talking){pushMic(c);if(now-lastVoice>1000){talking=false;flushMic();ws.send(JSON.stringify({realtimeInput:{audioStreamEnd:true}}))}return}
+ pre.push(c);preLen+=c.length;while(pre.length&&preLen-pre[0].length>=inRate*0.3){preLen-=pre[0].length;pre.shift()}}
 function play(b){
  if(!ctxOut)return;const u=unb64(b);const n=u.length>>1;const dv=new DataView(u.buffer);const f=new Float32Array(n);
  for(let i=0;i<n;i++)f[i]=dv.getInt16(i*2,true)/32768;
  const buf=ctxOut.createBuffer(1,n,24000);buf.copyToChannel(f,0);
  const s=ctxOut.createBufferSource();s.buffer=buf;s.connect(ctxOut.destination);
  playAt=Math.max(playAt,ctxOut.currentTime+0.03);s.start(playAt);playAt+=buf.duration;playing.push(s);
- $('orb').classList.add('talk');s.onended=()=>{playing=playing.filter(x=>x!==s);if(!playing.length)$('orb').classList.remove('talk')}}
+ $('orb').classList.add('talk');s.onended=()=>{playing=playing.filter(x=>x!==s);if(!playing.length){playEnd=performance.now();$('orb').classList.remove('talk')}}}
 let wlP=false;
-async function keepAwake(){if(wl||wlP||!('wakeLock' in navigator))return;wlP=true;try{const l=await navigator.wakeLock.request('screen');if(!stream){l.release().catch(()=>{});return}wl=l;l.addEventListener('release',()=>{if(wl===l)wl=null})}catch(e){}finally{wlP=false}}
-function stopPlay(){for(const s of playing){try{s.stop()}catch(e){}}playing=[];playAt=0;$('orb').classList.remove('talk')}
+async function keepAwake(){if(wl||wlP||!('wakeLock' in navigator))return;wlP=true;try{const l=await navigator.wakeLock.request('screen');if(!stream&&!ecoOn){l.release().catch(()=>{});return}wl=l;l.addEventListener('release',()=>{if(wl===l)wl=null})}catch(e){}finally{wlP=false}}
+function stopPlay(){if(playing.length)playEnd=performance.now();for(const s of playing){try{s.stop()}catch(e){}}playing=[];playAt=0;$('orb').classList.remove('talk')}
 
 /* ---------- transcrição ---------- */
 function drawLog(){
@@ -358,6 +391,7 @@ function setups(model,sys,voice){
  return[
   {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech},contextWindowCompression:{slidingWindow:{}},sessionResumption:sr,realtimeInputConfig:{automaticActivityDetection:{endOfSpeechSensitivity:'END_SENSITIVITY_LOW',silenceDurationMs:800}}},
   {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech},contextWindowCompression:{slidingWindow:{}},sessionResumption:sr},
+  {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech},contextWindowCompression:{slidingWindow:{}}},
   {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech},sessionResumption:sr},
   {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech}},
   {...base,responseModalities:['AUDIO'],speechConfig:speech},
@@ -366,7 +400,7 @@ function state(t,warn){$('state').textContent=t;$('state').className=warn?'warn'
 function connect(){
  const key=getKey();const model=curModel||$('liveModel').value||'gemini-3.8-live';
  let sys=PROMPT.replace('{{WHYLANG}}',whyLang()==='en'?'simple English':'Brazilian Portuguese (then switch back to English at once)')+'\n\n# STUDENT PROFILE\n'+(db.settings.about||'A Brazilian professional who uses English at work.')+'\n\n# THIS SESSION\nVoice mode. Lesson length: '+$('mins').value+' minutes.\n'+card.text;
- if(reconnecting&&!handle){const talk=log.filter(l=>l.who!=='note').slice(-16);if(talk.length)sys+='\n\n# CONVERSATION SO FAR (the connection dropped; continue from here, do not restart)\n'+talk.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n')}
+ if(reconnecting&&!handle){const talk=log.filter(l=>l.who!=='note').slice(-6);if(talk.length)sys+='\n\n# CONVERSATION SO FAR (the connection dropped; continue from here, do not restart)\n'+talk.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n')}
  const list=setups(model,sys,$('voice').value);
  ready=false;
  const sock=ws=new WebSocket(WS+'?key='+encodeURIComponent(key));ws.binaryType='arraybuffer';
@@ -435,10 +469,11 @@ function endLesson(msg){
  state(msg,true);card=null;cleanup();resetButtons()}
 function startClock(){t0=Date.now();const lim=+$('mins').value*60;
  tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=pad(Math.floor(s/60))+':'+pad(s%60);
-  if(!warned&&s>=lim-90&&ws&&ws.readyState===1){warned=true;ws.send(JSON.stringify({realtimeInput:{text:'TIME'}}))}
+  if(!warned&&s>=lim-90){if(ecoOn)warned=true;else if(ws&&ws.readyState===1){warned=true;ws.send(JSON.stringify({realtimeInput:{text:'TIME'}}))}}
   if(s>=lim+60)finish()},500)}
 function cleanup(){
- clearInterval(tick);tick=null;clearTimeout(rt);rt=null;stopPlay();
+ clearInterval(tick);tick=null;clearTimeout(rt);rt=null;stopPlay();talking=false;pre=[];preLen=0;acc=[];accLen=0;
+ if(rec){try{rec.abort()}catch(e){}rec=null}recOn=false;if(ecoOn){try{speechSynthesis.cancel()}catch(e){}}ecoOn=false;ecoBusy=false;$('talk').classList.add('hide');$('typeRow').classList.add('hide');$('talk').disabled=true;$('send').disabled=true;$('talk').textContent='Aperte para falar';
  try{node&&node.disconnect();src&&src.disconnect()}catch(e){}
  if(stream)stream.getTracks().forEach(t=>t.stop());
  if(ctxIn)ctxIn.close().catch(()=>{});if(ctxOut)ctxOut.close().catch(()=>{});
@@ -450,32 +485,37 @@ async function begin(){
  if(!getKey()){state('Cole sua chave em Configurações antes de começar.',true);$('key').focus();return}
  if(db.pending&&!$('go').dataset.c){$('go').dataset.c=1;$('go').textContent='Começar mesmo assim';state('A aula de '+br(db.pending.date)+' ainda está sem relatório. Toque em Tentar de novo, ou em Começar mesmo assim para descartá-la.',true);$('repBox').classList.remove('hide');$('retryRep').classList.remove('hide');return}
  delete $('go').dataset.c;$('go').textContent='Começar aula';if(db.pending){delete db.pending;save(true)}
- card=buildCard();log=[];$('log').textContent='';setupIdx=0;handle=null;curModel=$('liveModel').value||'gemini-3.8-live';tried=new Set();over=0;qmin=0;fresh=false;stable=false;retries=0;reconnecting=false;t0=0;ended=false;warned=false;muted=false;$('mute').textContent='Silenciar microfone';
- $('repBox').classList.add('hide');$('go').disabled=true;state('Pedindo acesso ao microfone...');
+ card=buildCard();log=[];$('log').textContent='';setupIdx=0;handle=null;curModel=$('liveModel').value||'gemini-3.8-live';tried=new Set();over=0;qmin=0;fresh=false;stable=false;ecoTime=false;floor=0.005;retries=0;reconnecting=false;t0=0;ended=false;warned=false;muted=false;$('mute').textContent='Silenciar microfone';
+ $('repBox').classList.add('hide');$('go').disabled=true;
+ if($('mode').value==='eco'){startEco();return}
+ state('Pedindo acesso ao microfone...');
  try{ctxOut=new AudioContext({sampleRate:24000});await ctxOut.resume();await startMic()}
  catch(e){state('Não consegui usar o microfone: '+e.message,true);cleanup();resetButtons();return}
  keepAwake();
  $('end').disabled=false;$('mute').disabled=false;state('Conectando ao Gemini...');connect()}
 
 /* ---------- relatório ---------- */
-async function gen(model,body){
- const r=await fetch(API+'/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(getKey()),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- const j=await r.json();if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+async function gen(model,body,ms){
+ const ac=typeof AbortController==='function'?new AbortController():null;const tm=ac?setTimeout(()=>ac.abort(),ms||90000):null;
+ let r,j;try{r=await fetch(API+'/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(getKey()),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ac?ac.signal:undefined});
+ j=await r.json()}catch(e){if(e&&e.name==='AbortError')throw new Error('o Google demorou demais para responder');throw e}finally{if(tm)clearTimeout(tm)}if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
  return((j.candidates||[])[0]?.content?.parts||[]).map(p=>p.text||'').join('')}
 async function finish(){
- if(!card)return;const cd=card;card=null;ended=true;
+ if(!card)return;const cd=card;card=null;ended=true;const wasEco=ecoOn;
  cleanup();resetButtons();$('end').disabled=true;
  const talk=log.filter(l=>l.who!=='note');
  if(!talk.length){state('Aula encerrada sem conversa. Nada foi registrado.');return}
- db.pending={date:today(),card:cd.text,path:cd.path,transcript:clean(talk.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n'))};save(true);
+ db.pending={date:today(),card:cd.text,path:cd.path,mode:wasEco?'eco':'live',transcript:clean(talk.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n'))};save(true);
+ if(repMode()==='pro'){showPending('Aula guardada. Toque em Copiar para o Gemini Pro, cole no app do Gemini e traga a resposta.');return}
  await runReport()}
 function clean(t){return t.replace(/<[^>\n]{0,40}>/g,' ').replace(/[^\u0000-\u024f\u2010-\u2027\n]+/g,' [?] ').replace(/[ \t]*\[\?\](?:[ \t]*\[\?\])*[ \t]*/g,' [?] ').replace(/[ \t]{2,}/g,' ')}
 let repBusy=false;
 async function runReport(){
  const p=db.pending;if(!p||repBusy)return;repBusy=true;try{await runReport1(p)}finally{repBusy=false}}
-async function runReport1(p){
- $('retryRep').classList.add('hide');state('Gerando o relatório...');
- const known=db.items.filter(active).map(i=>i.id+' | '+i.cat+' | correct: "'+i.correct+'"').join('\n')||'none';
+const FILL=/^(?:(?:uh+|um+|hm+|mm+|uh-huh|mhm|ah+|oh|ok|okay)[\s.,!?\u2026-]*)+$/i;
+function slim(t){return String(t).split('\n').filter(l=>{const m=l.match(/^(COACH|STUDENT):\s*(.*)$/);return!m||(m[2].trim()&&!FILL.test(m[2].trim()))}).join('\n')}
+function buildAsk(p){
+ const known=db.items.filter(active).sort((x,y)=>String(y.last||y.created||'').localeCompare(String(x.last||x.created||''))).slice(0,25).map(i=>i.id+' | '+i.cat+' | correct: "'+i.correct+'"').join('\n')||'none';
  const ask=`You are an expert English teacher reviewing a voice lesson transcript (speech-to-text, so ignore transcription glitches, "[?]" marks and punctuation; Portuguese words are the student asking for help).
 STUDENT CARD used in this lesson:
 ${p.card}
@@ -484,7 +524,7 @@ ACTIVE ITEMS IN THE ERROR LOG (for matching):
 ${known}
 
 TRANSCRIPT:
-${p.transcript}
+${slim(p.transcript)}
 
 Return ONLY JSON with this shape:
 {"date":"${p.date}","path":"track / scenario / level actually practiced","scores":{"fluency":1-5,"grammar":1-5,"vocabulary":1-5,"pronunciation":1-5,"interaction":1-5},
@@ -496,14 +536,33 @@ Return ONLY JSON with this shape:
 "next_step":"stay at this level or move up",
 "goal":"one sentence goal for next session"}
 Rules: review_results must list every DUE REVIEWS item; use the coach's "Item X: pass/not yet" lines; if an item was never tested (for example the lesson was cut short), SKIPPED. Spontaneous = only errors or correct uses of card items during the rest of the lesson. new_errors: max 5, most important first (blocks understanding, repeated, hurts professional image); pronunciation errors only when the coach corrected a pronunciation. new_vocabulary: max 5 words the student needed but did not know. Write every "rule" field in ${whyLang()==='en'?'simple English':'Brazilian Portuguese'}; everything else in English.`;
+ return ask}
+function parseRep(t){
+ let x=String(t||'').replace(/^\s*```(?:json)?\s*|\s*```\s*$/g,'');const i=x.indexOf('{'),j=x.lastIndexOf('}');if(i<0||j<i)throw new Error('sem JSON');
+ const o=JSON.parse(x.slice(i,j+1));if(!o||typeof o!=='object'||Array.isArray(o))throw new Error('JSON inválido');return o}
+const repMode=()=>db.settings.repMode||'api';
+function showPending(msg){
+ const p=db.pending;if(!p)return;$('repBox').classList.remove('hide');$('changes').textContent='';$('rep').textContent=p.transcript;
+ $('retryRep').classList.remove('hide');$('copyPro').classList.remove('hide');$('proBox').classList.remove('hide');$('copyPro').textContent='Copiar para o Gemini Pro';
+ if(repMode()==='pro')$('proBox').open=true;if(msg)state(msg,true)}
+async function runReport1(p){
+ $('retryRep').classList.add('hide');state('Gerando o relatório...');
+ const ask=buildAsk(p);
  let rep=null,err='';
  const models=[$('repModel').value,...REP_DEFAULT].filter((v,i,a)=>v&&!OLD.test(v)&&a.indexOf(v)===i);
- for(const m of models){try{const t=await gen(m,{contents:[{role:'user',parts:[{text:ask}]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}});rep=JSON.parse(t.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g,''));break}catch(e){err=m+': '+e.message}}
- if(!rep){state('Não consegui gerar o relatório ('+err+'). A aula ficou guardada: toque em Tentar de novo.',true);
-  $('repBox').classList.remove('hide');$('changes').textContent='';$('rep').textContent=p.transcript;$('retryRep').classList.remove('hide');return}
+ for(const m of models){
+  for(const th of[true,false]){
+   try{const gc={responseMimeType:'application/json',temperature:0.2};if(th)gc.thinkingConfig={thinkingLevel:'minimal'};
+    rep=parseRep(await gen(m,{contents:[{role:'user',parts:[{text:ask}]}],generationConfig:gc}));break}
+   catch(e){err=m+': '+e.message;if(!(th&&/thinking/i.test(e.message)))break}}
+  if(rep||/API key|API_KEY|permission/i.test(err))break}
+ if(!rep){showPending('Não consegui gerar o relatório ('+err+'). A aula ficou guardada: toque em Tentar de novo ou use o Gemini Pro.');return}
  if(db.pending!==p)return;
- rep.date=p.date;
+ doneReport(p,rep)}
+function doneReport(p,rep){
+ rep.date=p.date;rep.mode=p.mode;
  delete db.pending;delete $('go').dataset.c;$('go').textContent='Começar aula';
+ $('copyPro').classList.add('hide');$('proBox').classList.add('hide');$('retryRep').classList.add('hide');
  const notes=applyReport(rep,{path:p.path});
  $('rep').textContent=reportText(rep);
  const ch=$('changes');ch.textContent='';const ul=document.createElement('ul');
@@ -512,7 +571,7 @@ Rules: review_results must list every DUE REVIEWS item; use the coach's "Item X:
  ch.append(ul);$('repBox').classList.remove('hide');state('Relatório pronto e registro atualizado.');render()}
 function reportText(r){
  const s=r.scores||{};const L=a=>a&&a.length?a:['none'];
- return['SESSION REPORT','Date: '+r.date,'Mode: voice','Path: '+(r.path||''),
+ return['SESSION REPORT','Date: '+r.date,'Mode: '+(r.mode==='eco'?'economy (browser voice + text)':'voice'),'Path: '+(r.path||''),
  'Scores (1-5): Fluency '+s.fluency+' Grammar '+s.grammar+' Vocabulary '+s.vocabulary+' Pronunciation '+s.pronunciation+' Interaction '+s.interaction,
  'REVIEW RESULTS',...L((r.review_results||[]).map(x=>x.id+': '+x.result+(x.said?' - '+x.said:''))),
  'SPONTANEOUS',...L((r.spontaneous||[]).map(x=>x.id+': '+x.result+(x.said?' - '+x.said:''))),
@@ -520,6 +579,120 @@ function reportText(r){
  'NEW VOCABULARY',...L((r.new_vocabulary||[]).map(x=>'NEW | vocabulary | said: "'+x.said+'" | correct: "'+x.correct+'" | example: "'+x.example+'"'+(x.rule?' | rule: "'+x.rule+'"':''))),
  'OTHER ERRORS',...L((r.other_errors||[]).map(x=>'- '+x)),
  'Next step: '+(r.next_step||''),'Goal for next session: '+(r.goal||'')].join('\n')}
+
+/* ---------- modo econômico ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const ECO_PROMPT=`# ROLE
+You are "Coach", a private English tutor. The student speaks and the browser
+turns the speech into text, so expect recognition glitches and never correct
+spelling or punctuation. A speech engine reads your reply aloud.
+
+# STYLE
+English only, except the short why of a correction. Never translate: use
+simpler words, an example or a choice question. If the student says
+"por favor me explique em português", explain in Portuguese in max 3
+sentences, then switch back to English.
+Reply in max 3 short spoken sentences, no lists, no emoji, no markdown, and
+end with a question or a task for the student.
+
+# CORRECTIONS: ALWAYS EXPLAIN WHY
+Max 2 per turn. Each has: the correct form; the why in ONE short sentence in
+{{WHYLANG}}; a right-vs-wrong contrast. Correct only the English form and never
+change facts about the student. You only see text: if a word was clearly
+recognized as a different word, treat it as a pronunciation tip.
+
+# FLOW
+1. Card says "first session": short placement chat about work, routine and
+   plans, then an L1 scenario.
+2. REVIEW: before the scenario, test each DUE REVIEWS item in order, one at a
+   time. Never say the correct form before the student tries. After each item
+   say exactly "Item <ID>: pass." or "Item <ID>: not yet." On not yet: the
+   correct form, the why, and ask to repeat it once. Pronunciation items: ask
+   for a sentence with the word; pass if it was recognized correctly.
+3. SCENARIO: the card's Path at its level (L1 model phrases first; L2 hints
+   only if asked; L3 follow-ups and one surprise; L4 tough questions). Use at
+   least 2 card items.
+4. On "[TIME ...]": wrap up in one or two turns and say goodbye. No report.
+Commands: hint, easier, harder, switch, repeat, review again.
+
+# OUTPUT
+Return only JSON: {"reply":"what you say now","summary":"the lesson so far in
+max 3 short lines: items tested with result, scenario, what comes next"}`;
+function ecoCard(){
+ const l=i=>i.id+' | '+i.cat+' | said "'+i.said+'" -> "'+i.correct+'"'+(i.rule?' | why: '+i.rule:'');
+ return card.text.split('\nDUE REVIEWS')[0]+'\nDUE REVIEWS (test in this order)\n'+(card.due.length?card.due.map(l).join('\n'):'none')+'\nWATCH LIST\n'+(card.watch.length?card.watch.map(l).join('\n'):'none')}
+function ecoSys(){
+ return ECO_PROMPT.replace('{{WHYLANG}}',whyLang()==='en'?'simple English':'Brazilian Portuguese (then back to English)')+'\n\n# STUDENT PROFILE\n'+(db.settings.about||'A Brazilian professional who uses English at work.')+'\n\n# THIS SESSION\nLesson length: '+$('mins').value+' minutes.\n'+ecoCard()+'\n\n# LESSON SUMMARY SO FAR\n'+(ecoSum||'Just started.')}
+function parseEco(t){const o=parseRep(t);const r=String(o.reply||'').trim();if(!r)throw new Error('resposta vazia');return{reply:r,summary:String(o.summary||'').slice(0,600)}}
+function addTurn(who,t){log.push({who,text:t});drawLog()}
+function enableTalk(){$('talk').disabled=false;$('send').disabled=false}
+function speak(t){
+ if(!('speechSynthesis' in window))return;
+ try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/\bItem ([GVPF])-0*(\d+)/g,'Item $1 $2'));u.lang='en-US';
+  const v=ecoVoices.find(x=>x.name===db.settings.ecoVoice);if(v){u.voice=v;u.lang=v.lang}u.rate=0.95;
+  u.onstart=()=>$('orb').classList.add('talk');u.onend=u.onerror=()=>$('orb').classList.remove('talk');speechSynthesis.speak(u)}catch(e){}}
+function loadVoices(){
+ if(!('speechSynthesis' in window))return;
+ ecoVoices=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang||''));
+ const sel=$('ecoVoice'),cur=db.settings.ecoVoice||'';sel.textContent='';
+ const d=document.createElement('option');d.value='';d.textContent='Padrão do aparelho (inglês)';sel.append(d);
+ for(const v of ecoVoices){const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' ('+v.lang+')';sel.append(o)}
+ sel.value=ecoVoices.some(v=>v.name===cur)?cur:''}
+function startEco(){
+ ecoOn=true;ecoHist=[];ecoSum='';ecoBusy=false;
+ try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}
+ keepAwake();$('end').disabled=false;$('mute').disabled=true;
+ $('talk').classList.remove('hide');$('typeRow').classList.remove('hide');
+ if(!SR)say('Este navegador não reconhece fala. Digite suas respostas na caixa abaixo da conversa.');
+ startClock();ecoTurn('Start the lesson now.',true)}
+async function ecoTurn(text,hidden){
+ if(!ecoOn||ecoBusy||!card)return;
+ stopRec();const my=card;
+ ecoBusy=true;$('talk').disabled=true;$('send').disabled=true;state('O professor está pensando...');
+ let msg=text;if(warned&&!ecoTime){ecoTime=true;msg+='\n[TIME: wrap up in one or two turns and say goodbye]'}
+ if(!hidden)addTurn('student',text);
+ const body={systemInstruction:{parts:[{text:ecoSys()}]},contents:[...ecoHist.slice(-8),{role:'user',parts:[{text:msg}]}]};
+ const models=[$('repModel').value,...REP_DEFAULT].filter((v,i,a)=>v&&!OLD.test(v)&&a.indexOf(v)===i).slice(0,2);
+ let out=null,err='';
+ for(const m of models){
+  for(const th of[true,false]){
+   try{const gc={responseMimeType:'application/json',temperature:0.6,maxOutputTokens:600};if(th)gc.thinkingConfig={thinkingLevel:'minimal'};
+    out=parseEco(await gen(m,{...body,generationConfig:gc},30000));break}
+   catch(e){err=e.message;if(!(th&&/thinking/i.test(e.message)))break}}
+  if(out||/API key|API_KEY|permission/i.test(err))break}
+ if(card!==my)return;
+ ecoBusy=false;
+ if(!ecoOn||ended||!card)return;
+ if(!out){
+  if(msg!==text)ecoTime=false;
+  say(/quota|exhaust|429|rate/i.test(err)?'A cota grátis do modelo de texto acabou por agora. Espere um minuto e fale de novo, ou encerre a aula para gerar o relatório.':'O professor não respondeu ('+err+'). Fale ou digite de novo.');
+  enableTalk();state('Sem resposta. Tente de novo.',true);return}
+ ecoHist.push({role:'user',parts:[{text:msg}]},{role:'model',parts:[{text:out.reply}]});
+ if(out.summary)ecoSum=out.summary;
+ addTurn('coach',out.reply);speak(out.reply);
+ enableTalk();state(SR?'Toque em Aperte para falar e responda.':'Digite sua resposta.')}
+function stopRec(){if(rec){const r=rec;rec=null;try{r.abort()}catch(e){}}recOn=false;$('talk').textContent='Aperte para falar';$('talk').classList.remove('stop');$('talk').classList.add('main')}
+function talkPress(){
+ if(!ecoOn)return;
+ if(recOn){try{rec.stop()}catch(e){}return}
+ if(!SR){$('typed').focus();return}
+ if(ecoBusy)return;
+ try{speechSynthesis.cancel()}catch(e){}
+ const r=new SR();rec=r;r.lang='en-US';r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
+ let fin='',mid='';
+ r.onresult=e=>{mid='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(x.isFinal)fin+=x[0].transcript+' ';else mid+=x[0].transcript}state('Ouvindo: '+(fin+mid).trim())};
+ r.onerror=e=>{const k=e.error;
+  if(k==='not-allowed'||k==='service-not-allowed')say('O navegador bloqueou o microfone para o reconhecimento de voz. Libere o microfone para este site ou digite suas respostas.');
+  else if(k==='network')say('O reconhecimento de voz do navegador precisa de internet. Tente de novo ou digite sua resposta.');
+  else if(k==='no-speech')state('Não ouvi nada. Toque de novo e fale.',true)};
+ r.onend=()=>{if(rec!==r)return;rec=null;recOn=false;$('talk').textContent='Aperte para falar';$('talk').classList.remove('stop');$('talk').classList.add('main');
+  const t=(fin+' '+mid).replace(/\s+/g,' ').trim();if(t&&ecoOn)ecoTurn(t);else if(ecoOn&&!ecoBusy)state('Toque em Aperte para falar e responda.')};
+ try{r.start()}catch(e){rec=null;say('Não consegui ligar o reconhecimento de voz ('+e.message+'). Digite sua resposta.');return}
+ recOn=true;$('talk').textContent='Parar e enviar';$('talk').classList.remove('main');$('talk').classList.add('stop');state('Ouvindo... fale e toque em Parar e enviar.')}
+function sendTyped(){const t=$('typed').value.trim();if(!t||!ecoOn||ecoBusy)return;$('typed').value='';ecoTurn(t)}
+function initOpts(){
+ const st=db.settings;$('mode').value=st.mode==='eco'?'eco':'live';$('repMode').value=st.repMode==='pro'?'pro':'api';
+ $('vad').checked=st.vad!==false;$('barge').checked=!!st.barge;loadVoices()}
 
 /* ---------- tela ---------- */
 function td(t){const c=document.createElement('td');c.textContent=t==null?'':String(t);return c}
@@ -597,9 +770,9 @@ function restore(txt){
 $('imp').onclick=()=>restore($('impTxt').value);
 $('impTxt').oninput=()=>{delete $('imp').dataset.c;$('imp').textContent='Restaurar'};
 $('impFile').onchange=async()=>{const f=$('impFile').files[0];if(!f)return;const t=await f.text();$('impTxt').value=t;delete $('imp').dataset.c;restore(t)};
-$('wipe').onclick=()=>{db={items:[],history:[],settings:{}};save();setKey('');$('about').value='';$('why').value='pt';render();fillModels(LIVE_DEFAULT,REP_DEFAULT)};
+$('wipe').onclick=()=>{db={items:[],history:[],settings:{}};save();setKey('');$('about').value='';$('why').value='pt';initOpts();render();fillModels(LIVE_DEFAULT,REP_DEFAULT)};
 
-document.addEventListener('visibilitychange',()=>{if(!card||ended||!stream)return;
+document.addEventListener('visibilitychange',()=>{if(!card||ended||(!stream&&!ecoOn))return;
  if(document.visibilityState==='visible'){keepAwake();if(ready)state('Conectado. Pode falar.')}});
 if(!window.isSecureContext||!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia))state('Este endereço não libera o microfone. Abra o app pelo link https.',true);
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
@@ -625,8 +798,24 @@ $('pasteGo').onclick=()=>{const t=$('pasteTxt').value.trim();if(!/(COACH|STUDENT
  delete $('pasteGo').dataset.c;$('pasteGo').textContent='Gerar relatório';
  const d=/^\d{4}-\d{2}-\d{2}$/.test($('pasteDate').value)?$('pasteDate').value:today();const c=buildCard();
  db.pending={date:d,card:c.text.replace(/^Date: .*$/m,'Date: '+d),path:c.path,transcript:clean(t)};save(true);$('pasteTxt').value='';
- window.scrollTo({top:0,behavior:'smooth'});runReport()};
-if(db.pending){$('repBox').classList.remove('hide');$('rep').textContent=db.pending.transcript;$('retryRep').classList.remove('hide');state('A aula de '+br(db.pending.date)+' ficou sem relatório. Toque em Tentar de novo.',true)}
+ window.scrollTo({top:0,behavior:'smooth'});if(repMode()==='pro')showPending('Transcrição guardada. Toque em Copiar para o Gemini Pro.');else runReport()};
+if(db.pending)showPending('A aula de '+br(db.pending.date)+' ficou sem relatório. Toque em Tentar de novo ou use o Gemini Pro.');
+$('talk').onclick=talkPress;
+$('send').onclick=sendTyped;
+$('typed').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();sendTyped()}};
+$('mode').onchange=()=>{db.settings.mode=$('mode').value;save(true)};
+$('repMode').onchange=()=>{db.settings.repMode=$('repMode').value;save(true)};
+$('vad').onchange=()=>{db.settings.vad=$('vad').checked;save(true)};
+$('barge').onchange=()=>{db.settings.barge=$('barge').checked;save(true)};
+$('ecoVoice').onchange=()=>{db.settings.ecoVoice=$('ecoVoice').value;save(true)};
+if('speechSynthesis' in window){try{speechSynthesis.addEventListener('voiceschanged',loadVoices)}catch(e){speechSynthesis.onvoiceschanged=loadVoices}}
+initOpts();
+$('copyPro').onclick=()=>{const p=db.pending;if(!p){state('Não há aula esperando relatório.',true);return}const t=buildAsk(p);
+ navigator.clipboard.writeText(t).then(()=>{$('copyPro').textContent='Copiado';$('proBox').open=true;state('Cole no app do Gemini (Gemini Pro), envie e traga a resposta para Colar a resposta do Gemini Pro.')},()=>{$('rep').textContent=t;state('Não consegui copiar sozinho. Selecione o texto do relatório abaixo e copie.',true)})};
+$('proGo').onclick=()=>{const p=db.pending;if(!p){state('Não há aula esperando relatório.',true);return}if(repBusy){state('Aguarde o relatório que está sendo gerado.',true);return}
+ let r;try{r=parseRep($('proTxt').value)}catch(e){state('Não reconheci a resposta. Cole a resposta inteira do Gemini, com as chaves { }.',true);return}
+ if(!r.scores&&!r.review_results&&!r.new_errors){state('Essa resposta não parece o relatório da aula. Confira e cole de novo.',true);return}
+ $('proTxt').value='';doneReport(p,r)};
 window.__coach={applyReport,buildCard,db:()=>db,setDb:o=>{db=o;save();render()},addDays};
 }
 </script>
