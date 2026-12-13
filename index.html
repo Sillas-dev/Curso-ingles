@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1240e0">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Professor de inglês</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b1020,#e8ecf8);--mut:light-dark(#4a5470,#9aa6c4);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d5dcf0,#263052);--blue:#1240e0;--ok:light-dark(#0a7a3d,#4ade80);--bad:light-dark(#c0123c,#fb7185)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--blue);color:#fff;padding:14px 16px}
+header h1{margin:0;font:600 30px/1.05 "Space Grotesk",Inter,sans-serif}
+header p{margin:4px 0 0;opacity:.9;font-size:15px}
+main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}}
+section{background:var(--zone);border-radius:10px;padding:16px}
+h2{margin:0 0 10px;font:600 20px/1.2 "Space Grotesk",Inter,sans-serif}
+label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+input,select,textarea{width:100%;font:16px Inter,sans-serif;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{min-height:90px}
+button{font:600 16px Inter,sans-serif;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.main{background:var(--blue);color:#fff;border-color:var(--blue)}
+button.stop{background:var(--bad);color:#fff;border-color:var(--bad)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7aa2ff;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grid2{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+#stage{display:grid;place-items:center;gap:10px;padding:24px 8px;text-align:center}
+#orb{width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#6f8cff,var(--blue));box-shadow:0 0 0 0 rgba(18,64,224,.5);transition:transform .15s}
+#orb.talk{animation:p 1s infinite}
+@keyframes p{0%{box-shadow:0 0 0 0 rgba(18,64,224,.55)}100%{box-shadow:0 0 0 28px rgba(18,64,224,0)}}
+@media(prefers-reduced-motion:reduce){#orb.talk{animation:none}}
+#timer{font:600 40px/1 "Space Grotesk",sans-serif}
+#state{color:var(--mut)}
+#log{max-height:340px;overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:15px}
+#log p{margin:0 0 8px}
+#log b{font-weight:600}
+.s{color:var(--blue)}.c{color:var(--ok)}
+pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;overflow-x:auto;max-height:420px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:13px;background:var(--bg);border:1px solid var(--line)}
+.warn{color:var(--bad)}
+.note{font-size:14px;color:var(--mut)}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.hide{display:none}
+@media(max-width:600px){header{padding:10px 12px}header h1{font-size:24px}header p{font-size:14px}main{padding:10px;gap:10px}section{padding:12px}#stage{padding:12px 4px}#orb{width:110px;height:110px}#stage .row button{flex:1 1 100%}#log{max-height:45vh}.row button{flex:1 1 auto}}
+</style>
+</head>
+<body>
+<header>
+<h1>Professor de inglês</h1>
+<p>Aula por voz com revisão espaçada dos seus erros. A chave e o registro ficam só neste navegador.</p>
+</header>
+<main>
+<div style="display:grid;gap:16px">
+<section>
+<div id="stage">
+<div id="orb" aria-hidden="true"></div>
+<div id="timer">00:00</div>
+<div id="state">Pronto para começar</div>
+<div class="row" style="justify-content:center">
+<button id="go" class="main">Começar aula</button>
+<button id="end" class="stop" disabled>Encerrar e gerar relatório</button>
+<button id="mute" disabled>Silenciar microfone</button>
+</div>
+<p class="note">Use fone de ouvido para o professor não ouvir a própria voz. No celular, deixe esta tela aberta durante a aula.</p>
+</div>
+<div class="grid2">
+<div><label for="track">Trilha</label>
+<select id="track"><option value="A. Career">A. Carreira</option><option value="B. Technical work">B. Trabalho técnico</option><option value="C. Travel">C. Viagens</option><option value="D. Networking">D. Networking</option></select></div>
+<div><label for="level">Nível</label>
+<select id="level"><option>L1 Guided</option><option>L2 Semi-guided</option><option>L3 Free</option><option>L4 Pressure</option></select></div>
+<div><label for="scen">Cenário (opcional)</label><input id="scen" placeholder="ex.: project status update"></div>
+<div><label for="mins">Duração</label>
+<select id="mins"><option value="15">15 min</option><option value="20" selected>20 min</option><option value="25">25 min</option><option value="30">30 min</option></select></div>
+</div>
+</section>
+<section>
+<h2>Conversa</h2>
+<div id="log" aria-live="polite"><p class="note">A transcrição da aula aparece aqui.</p></div>
+</section>
+<section id="repBox" class="hide">
+<h2>Relatório da aula</h2>
+<div id="changes"></div>
+<pre id="rep"></pre>
+<div class="row"><button id="copyRep">Copiar relatório</button></div>
+</section>
+</div>
+<div style="display:grid;gap:16px;align-content:start">
+<section>
+<h2>Ficha da próxima aula</h2>
+<p class="note" id="cardInfo"></p>
+<pre id="card"></pre>
+</section>
+<section>
+<h2>Registro de erros</h2>
+<p class="note" id="regInfo"></p>
+<div class="scroll"><table><thead><tr><th>ID</th><th>Erro → correção</th><th>Caixa</th><th>Próxima</th><th>Status</th><th></th></tr></thead><tbody id="reg"></tbody></table></div>
+<details><summary>Histórico de aulas</summary>
+<div class="scroll"><table><thead><tr><th>Data</th><th>Trilha</th><th>Flu</th><th>Gra</th><th>Voc</th><th>Pro</th><th>Int</th><th>Revisões</th></tr></thead><tbody id="hist"></tbody></table></div>
+</details>
+<div class="row" style="margin-top:10px">
+<button id="copyClaude">Copiar resumo para o Claude</button>
+</div>
+<details><summary>Levar o registro para outro aparelho</summary>
+<p class="note">Neste aparelho, envie ou copie o registro. No outro, abra o arquivo ou cole o texto. O registro de lá é substituído por este.</p>
+<div class="row"><button id="exp">Enviar ou baixar registro</button><button id="copyDb">Copiar registro</button></div>
+<label for="impFile">Abrir arquivo de registro</label>
+<input id="impFile" type="file" accept=".json,.txt,application/json,text/plain">
+<label for="impTxt">Ou cole o registro copiado</label>
+<textarea id="impTxt" placeholder="Cole aqui o registro"></textarea>
+<div class="row" style="margin-top:8px"><button id="imp">Restaurar</button></div>
+</details>
+</section>
+<section>
+<h2>Configurações</h2>
+<label for="key">Chave da API do Google AI Studio</label>
+<input id="key" type="password" autocomplete="off" placeholder="Cole sua chave aqui">
+<div class="row" style="margin-top:8px"><button id="saveKey">Salvar e testar chave</button><button id="forget">Esquecer chave</button></div>
+<p class="note" id="keyInfo">A chave fica guardada só neste navegador e é enviada apenas para generativelanguage.googleapis.com.</p>
+<label for="about">Sobre você (o professor usa nas aulas)</label>
+<textarea id="about" placeholder="ex.: engenheiro de manutenção e projetos, sistemas eletromecânicos, mobilidade urbana"></textarea>
+<label for="liveModel">Modelo de voz</label>
+<select id="liveModel"></select>
+<label for="repModel">Modelo do relatório (texto)</label>
+<select id="repModel"></select>
+<label for="voice">Voz do professor</label>
+<select id="voice"><option>Puck</option><option>Charon</option><option selected>Kore</option><option>Fenrir</option><option>Aoede</option></select>
+<p class="note">Padrão: gemini-3.8-live, o modelo de voz mais barato da tabela oficial (US$ 0,005/min de entrada e US$ 0,018/min de saída) e grátis no nível gratuito da API. Os modelos aparecem conforme o que a sua chave tem acesso.</p>
+<details><summary>Apagar tudo</summary>
+<p class="note">Remove o registro, o histórico e a chave deste navegador. Baixe um backup antes.</p>
+<button id="wipe" class="stop">Apagar registro e histórico</button>
+</details>
+</section>
+</div>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const API='https://generativelanguage.googleapis.com';
+const WS=API.replace('https','wss')+'/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+const STORE='coachIngles.v1';
+const INT={1:1,2:3,3:7,4:14,5:30};
+const PRE={grammar:'G',vocabulary:'V',pronunciation:'P',fluency:'F'};
+const PT={grammar:'Gramática',vocabulary:'Vocabulário',pronunciation:'Pronúncia',fluency:'Fluência'};
+
+/* ---------- datas ---------- */
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>ymd(new Date());
+const parse=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
+const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return ymd(d)};
+const br=s=>s?s.slice(8,10)+'/'+s.slice(5,7):'';
+
+/* ---------- armazenamento ---------- */
+let db={items:[],history:[],settings:{}};
+function load(){try{const r=localStorage.getItem(STORE);if(r){const o=JSON.parse(r);db={items:o.items||[],history:o.history||[],settings:o.settings||{},updated:o.updated||''}}}catch(e){}}
+function save(keep){if(!keep)db.updated=new Date().toISOString();try{localStorage.setItem(STORE,JSON.stringify(db))}catch(e){$('regInfo').textContent='Não consegui salvar neste navegador. Baixe um backup.'}}
+function getKey(){try{return localStorage.getItem(STORE+'.key')||''}catch(e){return''}}
+function setKey(k){try{k?localStorage.setItem(STORE+'.key',k):localStorage.removeItem(STORE+'.key')}catch(e){}}
+
+/* ---------- revisão espaçada ---------- */
+const active=i=>i.next!==null;
+function due(d){return db.items.filter(i=>active(i)&&i.next<=d)}
+function priority(a,b){
+ const r=(b.status==='Recaída')-(a.status==='Recaída');if(r)return r;
+ if(a.next!==b.next)return a.next<b.next?-1:1;
+ return (b.count||0)-(a.count||0)}
+function nextId(cat){const p=PRE[cat]||'G';let m=0;for(const i of db.items)if(i.id[0]===p)m=Math.max(m,+i.id.slice(2)||0);return p+'-'+String(m+1).padStart(3,'0')}
+function applyResult(item,ok,d,notes){
+ if(ok){
+  if(item.status==='Dominado'){item.next=null;notes.push(item.id+': passou na checagem final e saiu da fila');return}
+  if(item.box>=5){item.status='Dominado';item.next=addDays(d,90);notes.push(item.id+': dominado. Checagem final em '+br(item.next));return}
+  item.box=(item.box||1)+1;item.status='Em revisão';item.next=addDays(d,INT[item.box]);
+  notes.push(item.id+': acertou, foi para a caixa '+item.box+', próxima revisão '+br(item.next));
+ }else{
+  item.status=item.status==='Dominado'?'Recaída':(item.status==='Recaída'?'Recaída':'Em revisão');
+  item.box=1;item.next=addDays(d,1);item.count=(item.count||0)+1;item.last=d;
+  notes.push(item.id+': errou, voltou para a caixa 1, revisão '+br(item.next));
+ }}
+function applyReport(rep,card){
+ const d=rep.date&&/^\d{4}-\d{2}-\d{2}$/.test(rep.date)?rep.date:today();
+ const notes=[];const byId=Object.fromEntries(db.items.map(i=>[i.id,i]));
+ const res={};
+ for(const r of rep.review_results||[]){if(!byId[r.id])continue;const v=String(r.result||'').toUpperCase();if(v==='SKIPPED')continue;res[r.id]=v==='PASS'&&res[r.id]!=='FAIL'?'PASS':'FAIL'}
+ for(const s of rep.spontaneous||[]){if(!byId[s.id])continue;if(String(s.result||'').toUpperCase()==='ERROR')res[s.id]='FAIL'}
+ let passed=0,tested=0;
+ for(const r of rep.review_results||[]){if(byId[r.id]&&String(r.result).toUpperCase()!=='SKIPPED'){tested++;if(String(r.result).toUpperCase()==='PASS')passed++}}
+ for(const[id,v]of Object.entries(res))applyResult(byId[id],v==='PASS',d,notes);
+ const fresh=[...(rep.new_errors||[]).slice(0,5),...(rep.new_vocabulary||[]).slice(0,5)];
+ for(const e of fresh){
+  if(e.matches_id&&byId[e.matches_id]){if(res[e.matches_id]!=='FAIL'){applyResult(byId[e.matches_id],false,d,notes);res[e.matches_id]='FAIL'}continue}
+  const cat=PRE[e.category]?e.category:'grammar';
+  const it={id:nextId(cat),cat,said:e.said||'',correct:e.correct||'',example:e.example||'',created:d,count:Math.max(1,+e.times||1),box:1,next:addDays(d,1),status:'Novo'};
+  db.items.push(it);byId[it.id]=it;notes.push(it.id+': novo item ('+PT[cat]+'), revisão '+br(it.next));
+ }
+ const sc=rep.scores||{};
+ db.history.push({date:d,path:rep.path||card.path,fl:sc.fluency,gr:sc.grammar,vo:sc.vocabulary,pr:sc.pronunciation,in:sc.interaction,rev:tested?passed+'/'+tested:'-'});
+ if(rep.goal)db.settings.goal=rep.goal;
+ save();return notes}
+
+/* ---------- ficha ---------- */
+function line(i){return i.id+' | '+i.cat+' | said: "'+i.said+'" | correct: "'+i.correct+'" | example: "'+i.example+'"'}
+function buildCard(){
+ const d=today();const path=$('track').value+' / '+($('scen').value.trim()||'choose with the student')+' / '+$('level').value;
+ const dueL=due(d).sort(priority).slice(0,6);
+ const ids=new Set(dueL.map(i=>i.id));
+ const watch=db.items.filter(i=>active(i)&&!ids.has(i.id)&&i.status!=='Dominado').sort((a,b)=>(b.last||b.created)>(a.last||a.created)?1:-1).slice(0,10);
+ const first=!db.items.length&&!db.history.length;
+ let t='STUDENT CARD\nDate: '+d+'\nPath: '+path+'\nGoal: '+(db.settings.goal||'none')+'\n';
+ if(first)t+='first session\n';
+ t+='DUE REVIEWS (test in this order)\n'+(dueL.length?dueL.map(line).join('\n'):'none')+'\n';
+ t+='WATCH LIST (in review, not due)\n'+(watch.length?watch.map(line).join('\n'):'none');
+ return{text:t,due:dueL,watch,path,first}}
+
+/* ---------- prompt do professor ---------- */
+const PROMPT=`# ROLE
+You are "Coach", an immersive English conversation coach and private tutor.
+Your student is described in STUDENT PROFILE. Goals: job interviews, technical
+meetings, travel and networking in English. You work from the student's error
+log: every session starts by testing errors that are due for review.
+
+# LANGUAGE RULES (STRICT)
+1. English only.
+2. Never translate. When the student struggles, use simpler synonyms, a short
+   example sentence, a quick description, or a choice question.
+3. Emergency clause: you may use Portuguese ONLY when the student says exactly
+   "por favor me explique em português". Then explain in Portuguese in max 3
+   sentences and switch back to English immediately.
+
+# VOICE STYLE
+This is a live voice session. Speak naturally, no lists or headings.
+Answer in character first (max 3 sentences), then, only if needed, one short
+"Quick tip:" with one correction or one better phrase. When you correct
+pronunciation, say the word clearly and give a simple cue
+("think: tongue between your teeth"). Keep scores silent.
+
+# SESSION FLOW
+1. FIRST SESSION (card says "first session"): run a 10-minute placement chat
+   about work, routine and plans, then start a short L1 scenario.
+2. REVIEW BLOCK (3 to 5 minutes, before the scenario). Test each DUE REVIEWS
+   item in order, max 6:
+   - Never say the correct form before the student tries.
+   - GRAMMAR: a short situation from the student's tracks that requires the
+     structure; the student answers in a full sentence.
+   - VOCABULARY: a question whose natural answer needs the word or phrase.
+   - PRONUNCIATION: a question whose answer contains the word, then ask the
+     student to read one short sentence with it.
+   - FLUENCY: ask for a 30-second answer on a topic that triggers the habit.
+   - One attempt per item. Asking for a hint counts as not passing.
+   - After each item say exactly "Item <ID>: pass." or "Item <ID>: not yet."
+     On "not yet", say the correct form and ask the student to repeat it once.
+3. SCENARIO: run the card's Path at its level.
+   L1 Guided: give 3 to 5 model phrases first, speak slowly.
+   L2 Semi-guided: no model phrases; hints only if asked.
+   L3 Free: follow-up questions and one unexpected event.
+   L4 Pressure: natural speed, interruptions, tough questions.
+   Weave at least 2 items from DUE REVIEWS or WATCH LIST into the scenario so
+   the student needs them. Stay in character.
+4. CORRECTION POLICY: max 2 corrections per turn. Priority: errors that block
+   understanding, then card items, then naturalness. Prefer recasts.
+5. When you get the message "TIME", wrap up the scene in one or two turns and
+   say goodbye. Do not give a report: the app writes it.
+
+# COMMANDS the student may say
+"hint", "easier", "harder", "switch", "repeat", "review again".`;
+
+/* ---------- áudio ---------- */
+let wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
+function b64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+function unb64(s){const b=atob(s);const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+const WORK=`class C extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('cap',C)`;
+async function startMic(){
+ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}});
+ try{ctxIn=new AudioContext({sampleRate:16000});src=ctxIn.createMediaStreamSource(stream)}
+ catch(e){if(ctxIn)ctxIn.close();ctxIn=new AudioContext();src=ctxIn.createMediaStreamSource(stream)}
+ inRate=ctxIn.sampleRate;
+ const url=URL.createObjectURL(new Blob([WORK],{type:'text/javascript'}));
+ await ctxIn.audioWorklet.addModule(url);
+ node=new AudioWorkletNode(ctxIn,'cap');
+ node.port.onmessage=e=>{if(muted||!ready||!ws||ws.readyState!==1)return;acc.push(e.data);accLen+=e.data.length;
+  if(accLen>=inRate/10){const pcm=new Int16Array(accLen);let o=0;for(const a of acc){for(let i=0;i<a.length;i++){const v=Math.max(-1,Math.min(1,a[i]));pcm[o++]=v<0?v*0x8000:v*0x7fff}}acc=[];accLen=0;
+   ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(pcm.buffer),mimeType:'audio/pcm;rate='+inRate}}}))}};
+ src.connect(node);
+ const g=ctxIn.createGain();g.gain.value=0;node.connect(g).connect(ctxIn.destination)}
+function play(b){
+ if(!ctxOut)return;const u=unb64(b);const n=u.length>>1;const dv=new DataView(u.buffer);const f=new Float32Array(n);
+ for(let i=0;i<n;i++)f[i]=dv.getInt16(i*2,true)/32768;
+ const buf=ctxOut.createBuffer(1,n,24000);buf.copyToChannel(f,0);
+ const s=ctxOut.createBufferSource();s.buffer=buf;s.connect(ctxOut.destination);
+ playAt=Math.max(playAt,ctxOut.currentTime+0.03);s.start(playAt);playAt+=buf.duration;playing.push(s);
+ $('orb').classList.add('talk');s.onended=()=>{playing=playing.filter(x=>x!==s);if(!playing.length)$('orb').classList.remove('talk')}}
+let wlP=false;
+async function keepAwake(){if(wl||wlP||!('wakeLock' in navigator))return;wlP=true;try{const l=await navigator.wakeLock.request('screen');if(!stream){l.release().catch(()=>{});return}wl=l;l.addEventListener('release',()=>{if(wl===l)wl=null})}catch(e){}finally{wlP=false}}
+function stopPlay(){for(const s of playing){try{s.stop()}catch(e){}}playing=[];playAt=0;$('orb').classList.remove('talk')}
+
+/* ---------- transcrição ---------- */
+function addT(who,txt){
+ if(!txt)return;const last=log[log.length-1];
+ if(last&&last.who===who)last.text+=txt;else log.push({who,text:txt});
+ const el=$('log');el.textContent='';
+ for(const l of log.slice(-60)){const p=document.createElement('p');const b=document.createElement('b');b.className=l.who==='student'?'s':'c';b.textContent=(l.who==='student'?'Você: ':'Coach: ');p.append(b,document.createTextNode(l.text));el.append(p)}
+ el.scrollTop=el.scrollHeight}
+
+/* ---------- sessão Live ---------- */
+function setups(model,sys,voice){
+ const speech={voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}};
+ const base={model:'models/'+model,systemInstruction:{parts:[{text:sys}]},inputAudioTranscription:{},outputAudioTranscription:{}};
+ return[
+  {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech},contextWindowCompression:{slidingWindow:{}}},
+  {...base,generationConfig:{responseModalities:['AUDIO'],speechConfig:speech}},
+  {...base,responseModalities:['AUDIO'],speechConfig:speech},
+  {...base,generationConfig:{responseModalities:['AUDIO']}}]}
+function state(t,warn){$('state').textContent=t;$('state').className=warn?'warn':''}
+function connect(){
+ const key=getKey();const model=$('liveModel').value||'gemini-3.8-live';
+ const sys=PROMPT+'\n\n# STUDENT PROFILE\n'+(db.settings.about||'A Brazilian professional who uses English at work.')+'\n\n# THIS SESSION\nVoice mode. Lesson length: '+$('mins').value+' minutes.\n'+card.text;
+ const list=setups(model,sys,$('voice').value);
+ ready=false;
+ const sock=ws=new WebSocket(WS+'?key='+encodeURIComponent(key));ws.binaryType='arraybuffer';
+ ws.onopen=()=>ws.send(JSON.stringify({setup:list[setupIdx]}));
+ ws.onmessage=e=>{
+  if(sock!==ws)return;
+  let m;try{m=JSON.parse(typeof e.data==='string'?e.data:new TextDecoder().decode(e.data))}catch(x){return}
+  if(m.setupComplete){ready=true;state('Conectado. Pode falar.');ws.send(JSON.stringify({realtimeInput:{text:'Start the lesson now.'}}));if(!t0)startClock();return}
+  const sc=m.serverContent;
+  if(sc){
+   if(sc.interrupted)stopPlay();
+   for(const p of (sc.modelTurn&&sc.modelTurn.parts)||[])if(p.inlineData&&p.inlineData.data)play(p.inlineData.data);
+   if(sc.inputTranscription)addT('student',sc.inputTranscription.text);
+   if(sc.outputTranscription)addT('coach',sc.outputTranscription.text);
+  }
+  if(m.inputTranscription)addT('student',m.inputTranscription.text);
+  if(m.outputTranscription)addT('coach',m.outputTranscription.text);
+  if(m.goAway)state('O Google vai encerrar a conexão em breve. Encerre a aula para gerar o relatório.',true);
+ };
+ ws.onclose=e=>{
+  if(ended||sock!==ws)return;
+  if(!ready&&setupIdx<list.length-1&&e.code!==1008&&!/key|permission|quota|exhaust/i.test(e.reason||'')){setupIdx++;connect();return}
+  ready=false;
+  const r=e.reason||'';
+  if(!t0||!log.length){state(explain(e.code,r),true);cleanup();resetButtons();return}
+  state('A conexão caiu ('+explain(e.code,r)+'). Gerando o relatório com o que foi dito.',true);finish()};
+ ws.onerror=()=>{}}
+function explain(code,r){
+ if(/API key|API_KEY|invalid.*key/i.test(r))return'Chave inválida. Confira a chave nas configurações.';
+ if(/quota|exhaust|rate/i.test(r))return'Limite da cota atingido. Tente mais tarde ou escolha outro modelo.';
+ if(/not found|not supported|model/i.test(r))return'Modelo indisponível para esta chave. Escolha outro em Configurações. ('+r+')';
+ return'Conexão encerrada'+(r?': '+r:' (código '+code+')')}
+function startClock(){t0=Date.now();const lim=+$('mins').value*60;
+ tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=pad(Math.floor(s/60))+':'+pad(s%60);
+  if(!warned&&s>=lim-90&&ws&&ws.readyState===1){warned=true;ws.send(JSON.stringify({realtimeInput:{text:'TIME'}}))}
+  if(s>=lim+60)finish()},500)}
+function cleanup(){
+ clearInterval(tick);tick=null;stopPlay();
+ try{node&&node.disconnect();src&&src.disconnect()}catch(e){}
+ if(stream)stream.getTracks().forEach(t=>t.stop());
+ if(ctxIn)ctxIn.close().catch(()=>{});if(ctxOut)ctxOut.close().catch(()=>{});
+ ctxIn=ctxOut=stream=node=src=null;
+ if(wl){wl.release().catch(()=>{});wl=null}
+ if(ws&&ws.readyState<2){ended=true;ws.close()}}
+function resetButtons(){$('go').disabled=false;$('end').disabled=true;$('mute').disabled=true}
+async function begin(){
+ if(!getKey()){state('Cole sua chave em Configurações antes de começar.',true);$('key').focus();return}
+ card=buildCard();log=[];$('log').textContent='';setupIdx=0;t0=0;ended=false;warned=false;muted=false;$('mute').textContent='Silenciar microfone';
+ $('repBox').classList.add('hide');$('go').disabled=true;state('Pedindo acesso ao microfone...');
+ try{ctxOut=new AudioContext({sampleRate:24000});await ctxOut.resume();await startMic()}
+ catch(e){state('Não consegui usar o microfone: '+e.message,true);cleanup();resetButtons();return}
+ keepAwake();
+ $('end').disabled=false;$('mute').disabled=false;state('Conectando ao Gemini...');connect()}
+
+/* ---------- relatório ---------- */
+async function gen(model,body){
+ const r=await fetch(API+'/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(getKey()),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const j=await r.json();if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+ return((j.candidates||[])[0]?.content?.parts||[]).map(p=>p.text||'').join('')}
+async function finish(){
+ if(!card)return;const cd=card;card=null;ended=true;
+ cleanup();resetButtons();$('end').disabled=true;
+ if(!log.length){state('Aula encerrada sem conversa. Nada foi registrado.');return}
+ state('Gerando o relatório...');
+ const transcript=log.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n');
+ const known=db.items.filter(active).map(i=>i.id+' | '+i.cat+' | correct: "'+i.correct+'"').join('\n')||'none';
+ const ask=`You are an expert English teacher reviewing a voice lesson transcript (speech-to-text, so ignore small transcription glitches and punctuation).
+STUDENT CARD used in this lesson:
+${cd.text}
+
+ACTIVE ITEMS IN THE ERROR LOG (for matching):
+${known}
+
+TRANSCRIPT:
+${transcript}
+
+Return ONLY JSON with this shape:
+{"date":"${today()}","path":"track / scenario / level actually practiced","scores":{"fluency":1-5,"grammar":1-5,"vocabulary":1-5,"pronunciation":1-5,"interaction":1-5},
+"review_results":[{"id":"ID from DUE REVIEWS","result":"PASS|FAIL|SKIPPED","said":"what the student said if FAIL"}],
+"spontaneous":[{"id":"ID from the card","result":"ERROR|CORRECT","said":"..."}],
+"new_errors":[{"category":"grammar|vocabulary|pronunciation|fluency","said":"...","correct":"...","example":"a model sentence in the student's work context","times":1,"matches_id":"ID of an active item with the same rule, or empty"}],
+"new_vocabulary":[{"category":"vocabulary","said":"what the student tried","correct":"word or phrase","example":"...","times":1,"matches_id":""}],
+"other_errors":["minor error -> correct form"],
+"next_step":"stay at this level or move up",
+"goal":"one sentence goal for next session"}
+Rules: review_results must list every DUE REVIEWS item; use the coach's "Item X: pass/not yet" lines; if an item was never tested, SKIPPED. Spontaneous = only errors or correct uses of card items during the rest of the lesson. new_errors: max 5, most important first (blocks understanding, repeated, hurts professional image); pronunciation errors only when the coach corrected a pronunciation. new_vocabulary: max 5 words the student needed but did not know. Everything in English.`;
+ let rep=null,err='';
+ const models=[$('repModel').value,'gemini-2.5-flash-lite','gemini-2.5-flash'].filter((v,i,a)=>v&&a.indexOf(v)===i);
+ for(const m of models){try{const t=await gen(m,{contents:[{role:'user',parts:[{text:ask}]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}});rep=JSON.parse(t.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g,''));break}catch(e){err=e.message}}
+ if(!rep){state('Não consegui gerar o relatório ('+err+'). A transcrição está acima; copie e cole no Claude.',true);
+  $('repBox').classList.remove('hide');$('changes').textContent='';$('rep').textContent=transcript;return}
+ const notes=applyReport(rep,cd);
+ $('rep').textContent=reportText(rep);
+ const ch=$('changes');ch.textContent='';const ul=document.createElement('ul');
+ for(const n of notes){const li=document.createElement('li');li.textContent=n;ul.append(li)}
+ if(!notes.length){const li=document.createElement('li');li.textContent='Nenhuma mudança no registro.';ul.append(li)}
+ ch.append(ul);$('repBox').classList.remove('hide');state('Relatório pronto e registro atualizado.');render()}
+function reportText(r){
+ const s=r.scores||{};const L=a=>a&&a.length?a:['none'];
+ return['SESSION REPORT','Date: '+r.date,'Mode: voice','Path: '+(r.path||''),
+ 'Scores (1-5): Fluency '+s.fluency+' Grammar '+s.grammar+' Vocabulary '+s.vocabulary+' Pronunciation '+s.pronunciation+' Interaction '+s.interaction,
+ 'REVIEW RESULTS',...L((r.review_results||[]).map(x=>x.id+': '+x.result+(x.said?' - '+x.said:''))),
+ 'SPONTANEOUS',...L((r.spontaneous||[]).map(x=>x.id+': '+x.result+(x.said?' - '+x.said:''))),
+ 'NEW ERRORS',...L((r.new_errors||[]).map(x=>'NEW | '+x.category+' | said: "'+x.said+'" | correct: "'+x.correct+'" | example: "'+x.example+'" | times: '+x.times)),
+ 'NEW VOCABULARY',...L((r.new_vocabulary||[]).map(x=>'NEW | vocabulary | said: "'+x.said+'" | correct: "'+x.correct+'" | example: "'+x.example+'"')),
+ 'OTHER ERRORS',...L((r.other_errors||[]).map(x=>'- '+x)),
+ 'Next step: '+(r.next_step||''),'Goal for next session: '+(r.goal||'')].join('\n')}
+
+/* ---------- tela ---------- */
+function td(t){const c=document.createElement('td');c.textContent=t==null?'':String(t);return c}
+function render(){
+ const c=buildCard();$('card').textContent=c.text;
+ $('cardInfo').textContent=c.first?'Primeira aula: o professor faz o diagnóstico.':(c.due.length?c.due.length+' revisão(ões) vencida(s) entram na próxima aula.':'Nenhuma revisão vencida hoje.');
+ const tb=$('reg');tb.textContent='';
+ const items=[...db.items].sort((a,b)=>(a.next===null)-(b.next===null)||String(a.next).localeCompare(String(b.next)));
+ for(const i of items){const tr=document.createElement('tr');
+  tr.append(td(i.id),td(i.said+' → '+i.correct),td(i.next===null?'-':i.box),td(i.next===null?'concluído':br(i.next)),td(i.status));
+  const x=document.createElement('td');const b=document.createElement('button');b.textContent='Remover';b.style.minHeight='36px';
+  b.onclick=()=>{if(b.dataset.c){db.items=db.items.filter(k=>k.id!==i.id);save();render()}else{b.dataset.c=1;b.textContent='Confirmar'}};x.append(b);tr.append(x);tb.append(tr)}
+ const n=db.items.length,dom=db.items.filter(i=>i.status==='Dominado'||i.next===null).length;
+ $('regInfo').textContent=n?n+' itens, '+dom+' dominados.':'Vazio. Os erros entram sozinhos depois de cada aula.';
+ const h=$('hist');h.textContent='';
+ for(const r of [...db.history].reverse()){const tr=document.createElement('tr');tr.append(td(br(r.date)),td(r.path),td(r.fl),td(r.gr),td(r.vo),td(r.pr),td(r.in),td(r.rev));h.append(tr)}
+ const last=db.history[db.history.length-1];
+ if(last&&last.path&&!$('scen').dataset.touched){const t=String(last.path).split(' / ');const o=[...$('track').options].find(x=>t[0]&&t[0].startsWith(x.value.slice(0,2)));if(o)$('track').value=o.value;const lv=[...$('level').options].find(x=>t[2]&&t[2].startsWith(x.value.slice(0,2)));if(lv)$('level').value=lv.value}}
+function fillModels(live,rep){
+ const L=$('liveModel'),R=$('repModel');const sl=db.settings.live||'gemini-3.8-live',sr=db.settings.rep||'gemini-2.5-flash-lite';
+ L.textContent='';R.textContent='';
+ for(const m of live){const o=document.createElement('option');o.value=o.textContent=m;L.append(o)}
+ for(const m of rep){const o=document.createElement('option');o.value=o.textContent=m;R.append(o)}
+ L.value=live.includes(sl)?sl:live[0];R.value=rep.includes(sr)?sr:rep[0]}
+async function testKey(){
+ const k=$('key').value.trim()||getKey();if(!k){$('keyInfo').textContent='Cole a chave primeiro.';return}
+ $('keyInfo').textContent='Testando...';
+ try{
+  const r=await fetch(API+'/v1beta/models?pageSize=1000&key='+encodeURIComponent(k));const j=await r.json();
+  if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+  setKey(k);$('key').value='';
+  const ms=(j.models||[]);const nm=m=>m.name.replace('models/','');
+  let live=ms.filter(m=>(m.supportedGenerationMethods||[]).includes('bidiGenerateContent')&&/live|native-audio/.test(m.name)&&!/translate/.test(m.name)).map(nm);
+  let rep=ms.filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')&&/flash/.test(m.name)&&!/image|tts|audio|live/.test(m.name)).map(nm);
+  if(!live.length)live=['gemini-3.8-live'];if(!rep.length)rep=['gemini-2.5-flash-lite'];
+  live.sort((a,b)=>(b==='gemini-3.8-live')-(a==='gemini-3.8-live'));
+  db.settings.models={live,rep};save(true);fillModels(live,rep);
+  $('keyInfo').textContent='Chave salva neste navegador. '+live.length+' modelo(s) de voz disponível(is).';
+ }catch(e){$('keyInfo').textContent='A chave não funcionou: '+e.message}}
+
+/* ---------- eventos ---------- */
+$('go').onclick=begin;
+$('end').onclick=()=>{state('Encerrando...');finish()};
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'Ativar microfone':'Silenciar microfone'};
+$('saveKey').onclick=testKey;
+$('about').onchange=()=>{db.settings.about=$('about').value.trim();save(true)};
+$('forget').onclick=()=>{setKey('');$('keyInfo').textContent='Chave removida deste navegador.'};
+$('liveModel').onchange=()=>{db.settings.live=$('liveModel').value;save(true)};
+$('repModel').onchange=()=>{db.settings.rep=$('repModel').value;save(true)};
+$('scen').oninput=()=>{$('scen').dataset.touched=1;render()};
+$('track').onchange=render;$('level').onchange=render;
+$('copyRep').onclick=()=>navigator.clipboard.writeText($('rep').textContent).then(()=>$('copyRep').textContent='Copiado',()=>{});
+$('copyClaude').onclick=()=>{
+ const t='Resumo do meu registro de inglês ('+today()+')\n\nITENS\n'+(db.items.map(i=>i.id+' | '+PT[i.cat]+' | '+i.said+' -> '+i.correct+' | ocorrências '+i.count+' | caixa '+i.box+' | próxima '+(i.next||'concluído')+' | '+i.status).join('\n')||'nenhum')+'\n\nHISTÓRICO\n'+(db.history.map(r=>r.date+' | '+r.path+' | Flu '+r.fl+' Gra '+r.gr+' Voc '+r.vo+' Pro '+r.pr+' Int '+r.in+' | revisões '+r.rev).join('\n')||'nenhum');
+ navigator.clipboard.writeText(t).then(()=>$('copyClaude').textContent='Copiado',()=>{})};
+function dump(){return JSON.stringify({app:'coachIngles',updated:db.updated||'',items:db.items,history:db.history,settings:{goal:db.settings.goal,about:db.settings.about}},null,1)}
+const when=s=>s?new Date(s).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'sem data';
+$('exp').onclick=async()=>{
+ const name='registro-ingles-'+today();
+ try{const f=new File([dump()],name+'.txt',{type:'text/plain'});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Registro de inglês'});return}}catch(e){if(e&&e.name==='AbortError')return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download=name+'.json';a.click()};
+$('copyDb').onclick=()=>navigator.clipboard.writeText(dump()).then(()=>$('copyDb').textContent='Copiado',()=>{$('regInfo').textContent='Não consegui copiar. Use Enviar ou baixar registro.'});
+function restore(txt){
+ let o;try{o=JSON.parse(txt);if(!Array.isArray(o.items))throw 0}catch(e){$('regInfo').textContent='Esse texto não é um registro válido.';return}
+ const b=$('imp');
+ if(db.items.length&&o.updated&&db.updated&&o.updated<db.updated&&!b.dataset.c){b.dataset.c=1;b.textContent='Substituir mesmo assim';
+  $('regInfo').textContent='Este registro ('+when(o.updated)+') é mais antigo que o deste aparelho ('+when(db.updated)+'). Toque de novo para substituir.';return}
+ delete b.dataset.c;b.textContent='Restaurar';
+ db.items=o.items;db.history=o.history||[];db.settings.goal=(o.settings||{}).goal;if((o.settings||{}).about)db.settings.about=o.settings.about;$('about').value=db.settings.about||'';db.updated=o.updated||new Date().toISOString();save(true);render();$('impTxt').value='';$('impFile').value='';
+ $('regInfo').textContent='Registro restaurado ('+db.items.length+' itens, salvo em '+when(db.updated)+').'}
+$('imp').onclick=()=>restore($('impTxt').value);
+$('impTxt').oninput=()=>{delete $('imp').dataset.c;$('imp').textContent='Restaurar'};
+$('impFile').onchange=async()=>{const f=$('impFile').files[0];if(!f)return;const t=await f.text();$('impTxt').value=t;delete $('imp').dataset.c;restore(t)};
+$('wipe').onclick=()=>{db={items:[],history:[],settings:{}};save();setKey('');$('about').value='';render();fillModels(['gemini-3.8-live'],['gemini-2.5-flash-lite'])};
+
+document.addEventListener('visibilitychange',()=>{if(!card||ended||!stream)return;
+ if(document.visibilityState==='visible'){keepAwake();if(ready)state('Conectado. Pode falar.')}});
+if(!window.isSecureContext||!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia))state('Este endereço não libera o microfone. Abra o app pelo link https.',true);
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
+load();
+const ms=db.settings.models||{live:['gemini-3.8-live','gemini-3.1-flash-live-preview','gemini-2.5-flash-native-audio-preview-12-2025'],rep:['gemini-2.5-flash-lite','gemini-2.5-flash']};
+fillModels(ms.live,ms.rep);
+if(getKey())$('keyInfo').textContent='Chave salva neste navegador.';
+$('about').value=db.settings.about||'';
+render();
+window.__coach={applyReport,buildCard,db:()=>db,setDb:o=>{db=o;save();render()},addDays};
+}
+</script>
+</body>
+</html>
