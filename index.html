@@ -41,7 +41,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #log{max-height:340px;overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:15px}
 #log p{margin:0 0 8px}
 #log b{font-weight:600}
-#log .sys{color:var(--mut);font-style:italic}
+#log .sys{color:var(--mut);font-size:14px;margin:12px 0;padding:6px 10px;border-left:3px solid var(--bad);background:var(--zone);border-radius:4px}
 .s{color:var(--blue)}.c{color:var(--ok)}
 pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;overflow-x:auto;max-height:420px}
 table{width:100%;border-collapse:collapse;font-size:14px}
@@ -308,7 +308,7 @@ correction under 20 seconds and never more than 2 corrections per turn.
 "hint", "easier", "harder", "switch", "repeat", "review again".`;
 
 /* ---------- áudio ---------- */
-let handle=null,retries=0,reconnecting=false,rt=null,wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
+let curModel='',tried=new Set(),over=0,qmin=0,fresh=false,stable=false,handle=null,retries=0,reconnecting=false,rt=null,wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
 function b64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 function unb64(s){const b=atob(s);const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
 const WORK=`class C extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('cap',C)`;
@@ -340,7 +340,7 @@ function stopPlay(){for(const s of playing){try{s.stop()}catch(e){}}playing=[];p
 function drawLog(){
  const el=$('log');el.textContent='';
  for(const l of log.slice(-60)){const p=document.createElement('p');
-  if(l.who==='note'){p.className='sys';p.textContent=l.text}
+  if(l.who==='note'){p.className='sys';p.textContent='Aviso do app: '+l.text}
   else{const b=document.createElement('b');b.className=l.who==='student'?'s':'c';b.textContent=(l.who==='student'?'Você: ':'Coach: ');p.append(b,document.createTextNode(l.text))}
   el.append(p)}
  el.scrollTop=el.scrollHeight}
@@ -364,8 +364,9 @@ function setups(model,sys,voice){
   {...base,generationConfig:{responseModalities:['AUDIO']}}]}
 function state(t,warn){$('state').textContent=t;$('state').className=warn?'warn':''}
 function connect(){
- const key=getKey();const model=$('liveModel').value||'gemini-3.8-live';
- const sys=PROMPT.replace('{{WHYLANG}}',whyLang()==='en'?'simple English':'Brazilian Portuguese (then switch back to English at once)')+'\n\n# STUDENT PROFILE\n'+(db.settings.about||'A Brazilian professional who uses English at work.')+'\n\n# THIS SESSION\nVoice mode. Lesson length: '+$('mins').value+' minutes.\n'+card.text;
+ const key=getKey();const model=curModel||$('liveModel').value||'gemini-3.8-live';
+ let sys=PROMPT.replace('{{WHYLANG}}',whyLang()==='en'?'simple English':'Brazilian Portuguese (then switch back to English at once)')+'\n\n# STUDENT PROFILE\n'+(db.settings.about||'A Brazilian professional who uses English at work.')+'\n\n# THIS SESSION\nVoice mode. Lesson length: '+$('mins').value+' minutes.\n'+card.text;
+ if(reconnecting&&!handle){const talk=log.filter(l=>l.who!=='note').slice(-16);if(talk.length)sys+='\n\n# CONVERSATION SO FAR (the connection dropped; continue from here, do not restart)\n'+talk.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n')}
  const list=setups(model,sys,$('voice').value);
  ready=false;
  const sock=ws=new WebSocket(WS+'?key='+encodeURIComponent(key));ws.binaryType='arraybuffer';
@@ -373,12 +374,15 @@ function connect(){
  ws.onmessage=e=>{
   if(sock!==ws)return;
   let m;try{m=JSON.parse(typeof e.data==='string'?e.data:new TextDecoder().decode(e.data))}catch(x){return}
-  if(m.setupComplete){ready=true;retries=0;state('Conectado. Pode falar.');
-   if(reconnecting){reconnecting=false;say('Conexão retomada.');ws.send(JSON.stringify({realtimeInput:{text:'We were disconnected for a moment. Continue the lesson from where we stopped, without starting over.'}}))}
+  if(m.setupComplete){ready=true;fresh=false;stable=false;state('Conectado. Pode falar.');
+   const talked=log.some(l=>l.who!=='note');
+   if(reconnecting&&talked){reconnecting=false;say('Conexão retomada.');ws.send(JSON.stringify({realtimeInput:{text:'We were disconnected for a moment. Continue the lesson from where we stopped, without starting over.'}}))}
+   else if(reconnecting){reconnecting=false;say('Conectado.');ws.send(JSON.stringify({realtimeInput:{text:'Start the lesson now.'}}))}
    else ws.send(JSON.stringify({realtimeInput:{text:'Start the lesson now.'}}));
    if(!t0)startClock();return}
   if(m.sessionResumptionUpdate){const u=m.sessionResumptionUpdate;if(u.resumable!==false&&u.newHandle)handle=u.newHandle}
   const sc=m.serverContent;
+  if(sc&&!stable){stable=true;retries=0;over=0;qmin=0}
   if(sc){
    if(sc.interrupted)stopPlay();
    for(const p of (sc.modelTurn&&sc.modelTurn.parts)||[])if(p.inlineData&&p.inlineData.data)play(p.inlineData.data);
@@ -391,24 +395,44 @@ function connect(){
  };
  ws.onclose=e=>{
   if(ended||sock!==ws)return;
-  const r=e.reason||'';const fatal=e.code===1008||/key|permission|quota|exhaust/i.test(r);
-  if(!ready&&!reconnecting&&setupIdx<list.length-1&&!fatal){setupIdx++;connect();return}
+  const r=e.reason||'',k=kind(e.code,r),why=explain(e.code,r);
+  if(k==='other'&&!ready&&(!reconnecting||fresh)&&setupIdx<list.length-1){setupIdx++;connect();return}
   const wasReady=ready;ready=false;stopPlay();
-  if(!t0){state(explain(e.code,r),true);cleanup();resetButtons();return}
-  if(!fatal&&retries<5){
-   retries++;if(!wasReady&&retries>=3)handle=null;
-   if(!reconnecting)say('A conexão caiu ('+explain(e.code,r)+'). Reconectando...');
-   reconnecting=true;state('A conexão caiu. Reconectando ('+retries+' de 5)...',true);
-   rt=setTimeout(()=>{rt=null;if(!ended&&card)connect()},Math.min(8000,1000*2**(retries-1)));return}
-  say('A conexão caiu: '+explain(e.code,r));
-  if(!log.some(l=>l.who!=='note')){state(explain(e.code,r),true);card=null;cleanup();resetButtons();return}
-  state('Não consegui reconectar ('+explain(e.code,r)+'). Gerando o relatório com o que foi dito.',true);finish()};
+  if(k==='key'||(k==='other'&&!t0&&!reconnecting)){endLesson(why);return}
+  let wait=null;if(k!=='overload')over=0;if(k!=='quota')qmin=0;
+  if(k==='overload'){over++;if(over>=2&&switchModel(model,'está sobrecarregado'))wait=500}
+  else if(k==='quota'){qmin++;if(qmin>=2&&switchModel(model,'atingiu o limite por minuto'))wait=500;else wait=60000}
+  else if(k==='quotaDay'||k==='model'){if(switchModel(model,k==='model'?'não está disponível para a sua chave':'esgotou a cota grátis de hoje'))wait=500;else{endLesson(why);return}}
+  if(retries>=5){endLesson('Não consegui reconectar. '+why);return}
+  retries++;if(!wasReady&&k==='other'&&retries>=3)handle=null;
+  if(wait===null)wait=Math.min(8000,1000*2**(retries-1))+Math.floor(Math.random()*400);
+  if(!reconnecting||k!=='other')say(why+(wait>=60000?' Vou esperar 1 minuto e tentar de novo.':' Reconectando...'));
+  reconnecting=true;state((wait>=60000?'Esperando a cota liberar. ':'A conexão caiu. ')+'Reconectando ('+retries+' de 5)...',true);
+  rt=setTimeout(()=>{rt=null;if(!ended&&card)connect()},wait)};
  ws.onerror=()=>{}}
+function kind(code,r){
+ if(/API key|API_KEY|invalid.*key|permission denied|PERMISSION/i.test(r))return'key';
+ if(/high demand|overload|unavailable|try again later|\b503\b/i.test(r)||code===1013)return'overload';
+ if(/quota|exhaust|\b429\b|rate limit/i.test(r))return/per ?day|daily|PerDay/i.test(r)?'quotaDay':'quota';
+ if(/not found|not supported|no longer available|is not available|does not exist/i.test(r))return'model';
+ return'other'}
 function explain(code,r){
- if(/API key|API_KEY|invalid.*key/i.test(r))return'Chave inválida. Confira a chave nas configurações.';
- if(/quota|exhaust|rate/i.test(r))return'Limite da cota atingido. Tente mais tarde ou escolha outro modelo.';
- if(/not found|not supported|model/i.test(r))return'Modelo indisponível para esta chave. Escolha outro em Configurações. ('+r+')';
- return'Conexão encerrada'+(r?': '+r:' (código '+code+')')}
+ switch(kind(code,r)){
+  case'key':return'Chave inválida ou sem permissão. Confira a chave em Configurações.';
+  case'overload':return'Os servidores do Google estão sobrecarregados agora (não é problema da sua chave).';
+  case'quotaDay':return'A cota grátis de hoje deste modelo acabou. Ela renova às 5h (meia-noite no horário do Pacífico).';
+  case'quota':return'Limite por minuto da cota grátis atingido.';
+  case'model':return'Este modelo de voz não está disponível para a sua chave.';
+  default:return'A conexão foi encerrada'+(r?' ('+r+')':' (código '+code+')')+'.'}}
+function switchModel(cur,why){
+ tried.add(cur);const next=[...$('liveModel').options].map(o=>o.value).find(v=>v&&!tried.has(v));
+ if(!next)return false;
+ curModel=next;handle=null;setupIdx=0;retries=0;over=0;qmin=0;fresh=true;
+ say('O modelo '+cur+' '+why+'. Troquei para '+next+' nesta aula.');return true}
+function endLesson(msg){
+ say(msg);
+ if(t0&&log.some(l=>l.who!=='note')){state(msg+' Gerando o relatório com o que foi dito.',true);finish();return}
+ state(msg,true);card=null;cleanup();resetButtons()}
 function startClock(){t0=Date.now();const lim=+$('mins').value*60;
  tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=pad(Math.floor(s/60))+':'+pad(s%60);
   if(!warned&&s>=lim-90&&ws&&ws.readyState===1){warned=true;ws.send(JSON.stringify({realtimeInput:{text:'TIME'}}))}
@@ -426,7 +450,7 @@ async function begin(){
  if(!getKey()){state('Cole sua chave em Configurações antes de começar.',true);$('key').focus();return}
  if(db.pending&&!$('go').dataset.c){$('go').dataset.c=1;$('go').textContent='Começar mesmo assim';state('A aula de '+br(db.pending.date)+' ainda está sem relatório. Toque em Tentar de novo, ou em Começar mesmo assim para descartá-la.',true);$('repBox').classList.remove('hide');$('retryRep').classList.remove('hide');return}
  delete $('go').dataset.c;$('go').textContent='Começar aula';if(db.pending){delete db.pending;save(true)}
- card=buildCard();log=[];$('log').textContent='';setupIdx=0;handle=null;retries=0;reconnecting=false;t0=0;ended=false;warned=false;muted=false;$('mute').textContent='Silenciar microfone';
+ card=buildCard();log=[];$('log').textContent='';setupIdx=0;handle=null;curModel=$('liveModel').value||'gemini-3.8-live';tried=new Set();over=0;qmin=0;fresh=false;stable=false;retries=0;reconnecting=false;t0=0;ended=false;warned=false;muted=false;$('mute').textContent='Silenciar microfone';
  $('repBox').classList.add('hide');$('go').disabled=true;state('Pedindo acesso ao microfone...');
  try{ctxOut=new AudioContext({sampleRate:24000});await ctxOut.resume();await startMic()}
  catch(e){state('Não consegui usar o microfone: '+e.message,true);cleanup();resetButtons();return}
