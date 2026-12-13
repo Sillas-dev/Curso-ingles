@@ -77,7 +77,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <button id="talk" class="main hide" disabled>Aperte para falar</button>
 </div>
 <div id="typeRow" class="row hide" style="margin-top:8px"><input id="typed" placeholder="Ou digite sua resposta em inglês" autocomplete="off"><button id="send" disabled>Enviar</button></div>
-<p class="note">Use fone de ouvido para o professor não ouvir a própria voz. No celular, deixe esta tela aberta durante a aula.</p>
+<p class="note">Não precisa silenciar o microfone: ele fica mudo sozinho enquanto o professor fala. Use fone de ouvido para o professor não ouvir a própria voz. No celular, deixe esta tela aberta durante a aula.</p>
 </div>
 <div class="grid2">
 <div><label for="track">Trilha</label>
@@ -157,6 +157,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <select id="voice"><option>Puck</option><option>Charon</option><option selected>Kore</option><option>Fenrir</option><option>Aoede</option></select>
 <label class="chk"><input type="checkbox" id="vad" checked> Não enviar silêncio na aula ao vivo (economiza)</label>
 <label class="chk"><input type="checkbox" id="barge"> Poder interromper o professor na aula ao vivo (gasta mais: o microfone fica ligado enquanto ele fala)</label>
+<label class="chk"><input type="checkbox" id="hands" checked> Modo Econômico sem cliques: ouve sozinho quando o professor termina e envia quando você para de falar</label>
 <label for="ecoVoice">Voz do professor no Modo Econômico</label>
 <select id="ecoVoice"><option value="">Padrão do aparelho (inglês)</option></select>
 <label for="repMode">Relatório da aula</label>
@@ -234,7 +235,7 @@ function applyReport(rep,card){
   db.items.push(it);byId[it.id]=it;notes.push(it.id+': novo item ('+PT[cat]+'), revisão '+br(it.next));
  }
  const sc=rep.scores||{};
- db.history.push({date:d,path:rep.path||card.path,fl:sc.fluency,gr:sc.grammar,vo:sc.vocabulary,pr:sc.pronunciation,in:sc.interaction,rev:tested?passed+'/'+tested:'-',use:card.use||null});
+ db.history.push({date:d,path:rep.path||card.path,fl:sc.fluency,gr:sc.grammar,vo:sc.vocabulary,pr:sc.pronunciation,in:sc.interaction,rev:tested?passed+'/'+tested:'-',use:card.use||null,sum:String(rep.summary||'').slice(0,300),next:String(rep.next_step||'').slice(0,160)});
  if(rep.goal)db.settings.goal=rep.goal;
  save();return notes}
 
@@ -248,6 +249,9 @@ function buildCard(){
  const first=!db.items.length&&!db.history.length;
  let t='STUDENT CARD\nDate: '+d+'\nPath: '+path+'\nGoal: '+(db.settings.goal||'none')+'\n';
  if(first)t+='first session\n';
+ const lh=db.history[db.history.length-1];
+ if(lh){const sc=[lh.fl,lh.gr,lh.vo,lh.pr,lh.in].some(v=>v!=null&&v!=='')?' | scores '+['F','G','V','P','I'].map((x,i)=>{const v=[lh.fl,lh.gr,lh.vo,lh.pr,lh.in][i];return x+(v==null||v===''?'-':v)}).join(' '):'';
+  t+='LAST LESSON (lesson '+db.history.length+' so far): '+lh.date+' | '+(lh.path||'')+sc+' | reviews '+(lh.rev||'-')+(lh.sum?' | summary: '+lh.sum:'')+(lh.next?' | next step: '+lh.next:'')+'\n'}
  t+='DUE REVIEWS (test in this order)\n'+(dueL.length?dueL.map(line).join('\n'):'none')+'\n';
  t+='WATCH LIST (in review, not due)\n'+(watch.length?watch.map(line).join('\n'):'none');
  return{text:t,due:dueL,watch,path,first}}
@@ -289,6 +293,11 @@ correction under 20 seconds and never more than 2 corrections per turn.
 # SESSION FLOW
 1. FIRST SESSION (card says "first session"): run a 10-minute placement chat
    about work, routine and plans, then start a short L1 scenario.
+   RETURNING STUDENT (card has LAST LESSON): you already know this student.
+   Open by greeting them back and recapping the last lesson in ONE or TWO
+   sentences (what you practiced, one thing to keep working on), then go to the
+   REVIEW BLOCK. Never run a placement chat or ask them to introduce
+   themselves again.
 2. REVIEW BLOCK (3 to 5 minutes, before the scenario). Test each DUE REVIEWS
    item in order, max 6:
    - Never say the correct form before the student tries.
@@ -326,7 +335,7 @@ correction under 20 seconds and never more than 2 corrections per turn.
 "hint", "easier", "harder", "switch", "repeat", "review again".`;
 
 /* ---------- áudio ---------- */
-let use=null,talking=false,pre=[],preLen=0,floor=0.005,lastVoice=0,playEnd=0,ecoOn=false,ecoBusy=false,ecoHist=[],ecoSum='',ecoTime=false,rec=null,recOn=false,ecoVoices=[],curModel='',tried=new Set(),over=0,qmin=0,fresh=false,stable=false,handle=null,retries=0,reconnecting=false,rt=null,wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
+let silT=null,noSpeech=0,use=null,talking=false,pre=[],preLen=0,floor=0.005,lastVoice=0,playEnd=0,ecoOn=false,ecoBusy=false,ecoHist=[],ecoSum='',ecoTime=false,rec=null,recOn=false,ecoVoices=[],curModel='',tried=new Set(),over=0,qmin=0,fresh=false,stable=false,handle=null,retries=0,reconnecting=false,rt=null,wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
 function b64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 function unb64(s){const b=atob(s);const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
 const WORK=`class C extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('cap',C)`;
@@ -545,6 +554,7 @@ Return ONLY JSON with this shape:
 "new_errors":[{"category":"grammar|vocabulary|pronunciation|fluency","said":"...","correct":"...","example":"a model sentence in the student's work context","rule":"why: the rule in one short sentence plus a right-vs-wrong contrast","times":1,"matches_id":"ID of an active item with the same rule, or empty"}],
 "new_vocabulary":[{"category":"vocabulary","said":"what the student tried","correct":"word or phrase","example":"...","rule":"what it means and when to use it, one short sentence","times":1,"matches_id":""}],
 "other_errors":["minor error -> correct form"],
+"summary":"two short sentences: what was practiced and how it went, for the coach to recap next time",
 "next_step":"stay at this level or move up",
 "goal":"one sentence goal for next session"}
 Rules: review_results must list every DUE REVIEWS item; use the coach's "Item X: pass/not yet" lines; if an item was never tested (for example the lesson was cut short), SKIPPED. Spontaneous = only errors or correct uses of card items during the rest of the lesson. new_errors: max 5, most important first (blocks understanding, repeated, hurts professional image); pronunciation errors only when the coach corrected a pronunciation. new_vocabulary: max 5 words the student needed but did not know. Write every "rule" field in ${whyLang()==='en'?'simple English':'Brazilian Portuguese'}; everything else in English.`;
@@ -616,7 +626,9 @@ recognized as a different word, treat it as a pronunciation tip.
 
 # FLOW
 1. Card says "first session": short placement chat about work, routine and
-   plans, then an L1 scenario.
+   plans, then an L1 scenario. Card has LAST LESSON: you know this student;
+   greet them back and recap the last lesson in one or two sentences, then go
+   to the review. Never ask them to introduce themselves again.
 2. REVIEW: before the scenario, test each DUE REVIEWS item in order, one at a
    time. Never say the correct form before the student tries. After each item
    say exactly "Item <ID>: pass." or "Item <ID>: not yet." On not yet: the
@@ -639,11 +651,13 @@ function ecoSys(){
 function parseEco(t){const o=parseRep(t);const r=String(o.reply||'').trim();if(!r)throw new Error('resposta vazia');return{reply:r,summary:String(o.summary||'').slice(0,600)}}
 function addTurn(who,t){log.push({who,text:t});drawLog()}
 function enableTalk(){$('talk').disabled=false;$('send').disabled=false}
+const hands=()=>db.settings.hands!==false;
+function afterSpeak(){$('orb').classList.remove('talk');if(ecoOn&&!ecoBusy&&!recOn&&hands()&&SR)setTimeout(()=>{if(ecoOn&&!ecoBusy&&!recOn)talkPress()},250)}
 function speak(t){
- if(!('speechSynthesis' in window))return;
+ if(!('speechSynthesis' in window)){afterSpeak();return}
  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/\bItem ([GVPF])-0*(\d+)/g,'Item $1 $2'));u.lang='en-US';
   const v=ecoVoices.find(x=>x.name===db.settings.ecoVoice);if(v){u.voice=v;u.lang=v.lang}u.rate=0.95;
-  u.onstart=()=>$('orb').classList.add('talk');u.onend=u.onerror=()=>$('orb').classList.remove('talk');speechSynthesis.speak(u)}catch(e){}}
+  u.onstart=()=>$('orb').classList.add('talk');u.onend=afterSpeak;u.onerror=e=>{if(e&&e.error==='interrupted')$('orb').classList.remove('talk');else afterSpeak()};speechSynthesis.speak(u)}catch(e){afterSpeak()}}
 function loadVoices(){
  if(!('speechSynthesis' in window))return;
  ecoVoices=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang||''));
@@ -652,7 +666,7 @@ function loadVoices(){
  for(const v of ecoVoices){const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' ('+v.lang+')';sel.append(o)}
  sel.value=ecoVoices.some(v=>v.name===cur)?cur:''}
 function startEco(){
- ecoOn=true;ecoHist=[];ecoSum='';ecoBusy=false;
+ noSpeech=0;ecoOn=true;ecoHist=[];ecoSum='';ecoBusy=false;
  try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}
  keepAwake();$('end').disabled=false;$('mute').disabled=true;
  $('talk').classList.remove('hide');$('typeRow').classList.remove('hide');
@@ -682,9 +696,9 @@ async function ecoTurn(text,hidden){
   enableTalk();state('Sem resposta. Tente de novo.',true);return}
  ecoHist.push({role:'user',parts:[{text:msg}]},{role:'model',parts:[{text:out.reply}]});
  if(out.summary)ecoSum=out.summary;
- addTurn('coach',out.reply);speak(out.reply);
- enableTalk();state(SR?'Toque em Aperte para falar e responda.':'Digite sua resposta.')}
-function stopRec(){if(rec){const r=rec;rec=null;try{r.abort()}catch(e){}}recOn=false;$('talk').textContent='Aperte para falar';$('talk').classList.remove('stop');$('talk').classList.add('main')}
+ noSpeech=0;addTurn('coach',out.reply);speak(out.reply);
+ enableTalk();state(SR?(hands()?'O professor está falando. Depois eu ouço você sozinho.':'Toque em Aperte para falar e responda.'):'Digite sua resposta.')}
+function stopRec(){clearTimeout(silT);silT=null;if(rec){const r=rec;rec=null;try{r.abort()}catch(e){}}recOn=false;$('talk').textContent='Aperte para falar';$('talk').classList.remove('stop');$('talk').classList.add('main')}
 function talkPress(){
  if(!ecoOn)return;
  if(recOn){try{rec.stop()}catch(e){}return}
@@ -693,25 +707,27 @@ function talkPress(){
  try{speechSynthesis.cancel()}catch(e){}
  const r=new SR();rec=r;r.lang='en-US';r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
  let fin='',mid='';
- r.onresult=e=>{mid='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(x.isFinal)fin+=x[0].transcript+' ';else mid+=x[0].transcript}state('Ouvindo: '+(fin+mid).trim())};
- r.onerror=e=>{const k=e.error;
+ r.onresult=e=>{mid='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(x.isFinal)fin+=x[0].transcript+' ';else mid+=x[0].transcript}state('Ouvindo: '+(fin+mid).trim());noSpeech=0;
+  if(hands()){clearTimeout(silT);silT=setTimeout(()=>{if(rec===r)try{r.stop()}catch(e){}},2200)}};
+ r.onerror=e=>{const k=e.error;if(k!=='no-speech'&&k!=='aborted')noSpeech=3;
   if(k==='not-allowed'||k==='service-not-allowed')say('O navegador bloqueou o microfone para o reconhecimento de voz. Libere o microfone para este site ou digite suas respostas.');
   else if(k==='network')say('O reconhecimento de voz do navegador precisa de internet. Tente de novo ou digite sua resposta.');
-  else if(k==='no-speech')state('Não ouvi nada. Toque de novo e fale.',true)};
- r.onend=()=>{if(rec!==r)return;rec=null;recOn=false;$('talk').textContent='Aperte para falar';$('talk').classList.remove('stop');$('talk').classList.add('main');
-  const t=(fin+' '+mid).replace(/\s+/g,' ').trim();if(t&&ecoOn)ecoTurn(t);else if(ecoOn&&!ecoBusy)state('Toque em Aperte para falar e responda.')};
+  else if(k==='no-speech'){noSpeech++;state('Não ouvi nada. Toque de novo e fale.',true)}};
+ r.onend=()=>{clearTimeout(silT);silT=null;if(rec!==r)return;rec=null;recOn=false;$('talk').textContent='Aperte para falar';$('talk').classList.remove('stop');$('talk').classList.add('main');
+  const t=(fin+' '+mid).replace(/\s+/g,' ').trim();if(t&&ecoOn){noSpeech=0;ecoTurn(t)}
+  else if(ecoOn&&!ecoBusy){if(hands()&&noSpeech<3)setTimeout(()=>{if(ecoOn&&!ecoBusy&&!recOn)talkPress()},300);else state('Toque em Aperte para falar e responda.')}};
  try{r.start()}catch(e){rec=null;say('Não consegui ligar o reconhecimento de voz ('+e.message+'). Digite sua resposta.');return}
- recOn=true;$('talk').textContent='Parar e enviar';$('talk').classList.remove('main');$('talk').classList.add('stop');state('Ouvindo... fale e toque em Parar e enviar.')}
+ recOn=true;if(hands()){clearTimeout(silT);silT=setTimeout(()=>{if(rec===r&&!(fin+mid).trim()){noSpeech++;try{r.stop()}catch(e){}}},12000)}$('talk').textContent='Parar e enviar';$('talk').classList.remove('main');$('talk').classList.add('stop');state(hands()?'Ouvindo... fale; quando você parar, eu envio.':'Ouvindo... fale e toque em Parar e enviar.')}
 function sendTyped(){const t=$('typed').value.trim();if(!t||!ecoOn||ecoBusy)return;$('typed').value='';ecoTurn(t)}
 function initOpts(){
  const st=db.settings;$('mode').value=st.mode==='eco'?'eco':'live';$('repMode').value=st.repMode==='pro'?'pro':'api';
- $('vad').checked=st.vad!==false;$('barge').checked=!!st.barge;loadVoices()}
+ $('vad').checked=st.vad!==false;$('hands').checked=st.hands!==false;$('barge').checked=!!st.barge;loadVoices()}
 
 /* ---------- tela ---------- */
 function td(t){const c=document.createElement('td');c.textContent=t==null?'':String(t);return c}
 function render(){
  const c=buildCard();$('card').textContent=c.text;
- $('cardInfo').textContent=c.first?'Primeira aula: o professor faz o diagnóstico.':(c.due.length?c.due.length+' revisão(ões) vencida(s) entram na próxima aula.':'Nenhuma revisão vencida hoje.');
+ $('cardInfo').textContent=c.first?'Primeira aula: o professor faz o diagnóstico.':(db.history.length?'O professor abre retomando a aula de '+br(db.history[db.history.length-1].date)+'. ':'')+(c.due.length?c.due.length+' revisão(ões) vencida(s) entram na próxima aula.':'Nenhuma revisão vencida hoje.');
  const tb=$('reg');tb.textContent='';
  const items=[...db.items].sort((a,b)=>(a.next===null)-(b.next===null)||String(a.next).localeCompare(String(b.next)));
  for(const i of items){const tr=document.createElement('tr');
@@ -813,11 +829,12 @@ $('pasteGo').onclick=()=>{const t=$('pasteTxt').value.trim();if(!/(COACH|STUDENT
  db.pending={date:d,card:c.text.replace(/^Date: .*$/m,'Date: '+d),path:c.path,transcript:clean(t)};save(true);$('pasteTxt').value='';
  window.scrollTo({top:0,behavior:'smooth'});if(repMode()==='pro')showPending('Transcrição guardada. Toque em Copiar para o Gemini Pro.');else runReport()};
 if(db.pending)showPending('A aula de '+br(db.pending.date)+' ficou sem relatório. Toque em Tentar de novo ou use o Gemini Pro.');
-$('talk').onclick=talkPress;
+$('talk').onclick=()=>{noSpeech=recOn?3:0;talkPress()};
 $('send').onclick=sendTyped;
 $('typed').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();sendTyped()}};
 $('mode').onchange=()=>{db.settings.mode=$('mode').value;save(true)};
 $('repMode').onchange=()=>{db.settings.repMode=$('repMode').value;save(true)};
+$('hands').onchange=()=>{db.settings.hands=$('hands').checked;save(true)};
 $('vad').onchange=()=>{db.settings.vad=$('vad').checked;save(true)};
 $('barge').onchange=()=>{db.settings.barge=$('barge').checked;save(true)};
 $('ecoVoice').onchange=()=>{db.settings.ecoVoice=$('ecoVoice').value;save(true)};
