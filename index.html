@@ -69,6 +69,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <div id="orb" aria-hidden="true"></div>
 <div id="timer">00:00</div>
 <div id="state">Pronto para começar</div>
+<div id="use" class="note"></div>
 <div class="row" style="justify-content:center">
 <button id="go" class="main">Começar aula</button>
 <button id="end" class="stop" disabled>Encerrar e gerar relatório</button>
@@ -117,7 +118,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <p class="note" id="regInfo"></p>
 <div class="scroll"><table><thead><tr><th>ID</th><th>Erro → correção</th><th>Caixa</th><th>Próxima</th><th>Status</th><th></th></tr></thead><tbody id="reg"></tbody></table></div>
 <details><summary>Histórico de aulas</summary>
-<div class="scroll"><table><thead><tr><th>Data</th><th>Trilha</th><th>Flu</th><th>Gra</th><th>Voc</th><th>Pro</th><th>Int</th><th>Revisões</th></tr></thead><tbody id="hist"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Data</th><th>Trilha</th><th>Flu</th><th>Gra</th><th>Voc</th><th>Pro</th><th>Int</th><th>Revisões</th><th>Consumo</th></tr></thead><tbody id="hist"></tbody></table></div>
 </details>
 <div class="row" style="margin-top:10px">
 <button id="copyClaude">Copiar resumo para o Claude</button>
@@ -233,7 +234,7 @@ function applyReport(rep,card){
   db.items.push(it);byId[it.id]=it;notes.push(it.id+': novo item ('+PT[cat]+'), revisão '+br(it.next));
  }
  const sc=rep.scores||{};
- db.history.push({date:d,path:rep.path||card.path,fl:sc.fluency,gr:sc.grammar,vo:sc.vocabulary,pr:sc.pronunciation,in:sc.interaction,rev:tested?passed+'/'+tested:'-'});
+ db.history.push({date:d,path:rep.path||card.path,fl:sc.fluency,gr:sc.grammar,vo:sc.vocabulary,pr:sc.pronunciation,in:sc.interaction,rev:tested?passed+'/'+tested:'-',use:card.use||null});
  if(rep.goal)db.settings.goal=rep.goal;
  save();return notes}
 
@@ -325,7 +326,7 @@ correction under 20 seconds and never more than 2 corrections per turn.
 "hint", "easier", "harder", "switch", "repeat", "review again".`;
 
 /* ---------- áudio ---------- */
-let talking=false,pre=[],preLen=0,floor=0.005,lastVoice=0,playEnd=0,ecoOn=false,ecoBusy=false,ecoHist=[],ecoSum='',ecoTime=false,rec=null,recOn=false,ecoVoices=[],curModel='',tried=new Set(),over=0,qmin=0,fresh=false,stable=false,handle=null,retries=0,reconnecting=false,rt=null,wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
+let use=null,talking=false,pre=[],preLen=0,floor=0.005,lastVoice=0,playEnd=0,ecoOn=false,ecoBusy=false,ecoHist=[],ecoSum='',ecoTime=false,rec=null,recOn=false,ecoVoices=[],curModel='',tried=new Set(),over=0,qmin=0,fresh=false,stable=false,handle=null,retries=0,reconnecting=false,rt=null,wl=null,ws=null,ctxIn=null,ctxOut=null,stream=null,node=null,src=null,muted=false,playAt=0,playing=[],t0=0,tick=null,card=null,log=[],setupIdx=0,ready=false,ended=false,warned=false,inRate=16000,acc=[],accLen=0;
 function b64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
 function unb64(s){const b=atob(s);const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
 const WORK=`class C extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('cap',C)`;
@@ -342,6 +343,7 @@ async function startMic(){
  const g=ctxIn.createGain();g.gain.value=0;node.connect(g).connect(ctxIn.destination)}
 function flushMic(){
  if(!accLen||!ws||ws.readyState!==1){acc=[];accLen=0;return}
+if(use)use.sent+=accLen/inRate;
  const pcm=new Int16Array(accLen);let o=0;for(const a of acc){for(let i=0;i<a.length;i++){const v=Math.max(-1,Math.min(1,a[i]));pcm[o++]=v<0?v*0x8000:v*0x7fff}}acc=[];accLen=0;
  ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(pcm.buffer),mimeType:'audio/pcm;rate='+inRate}}}))}
 function pushMic(c){acc.push(c);accLen+=c.length;if(accLen>=inRate/10)flushMic()}
@@ -361,6 +363,7 @@ function onChunk(c){
 function play(b){
  if(!ctxOut)return;const u=unb64(b);const n=u.length>>1;const dv=new DataView(u.buffer);const f=new Float32Array(n);
  for(let i=0;i<n;i++)f[i]=dv.getInt16(i*2,true)/32768;
+if(use)use.recv+=n/24000;
  const buf=ctxOut.createBuffer(1,n,24000);buf.copyToChannel(f,0);
  const s=ctxOut.createBufferSource();s.buffer=buf;s.connect(ctxOut.destination);
  playAt=Math.max(playAt,ctxOut.currentTime+0.03);s.start(playAt);playAt+=buf.duration;playing.push(s);
@@ -467,8 +470,14 @@ function endLesson(msg){
  say(msg);
  if(t0&&log.some(l=>l.who!=='note')){state(msg+' Gerando o relatório com o que foi dito.',true);finish();return}
  state(msg,true);card=null;cleanup();resetButtons()}
+const mmss=x=>{x=Math.round(x||0);return Math.floor(x/60)+':'+pad(x%60)};
+const kt=x=>(x=Math.round(x||0))>=1000?(Math.round(x/100)/10).toString().replace('.',',')+' mil':String(Math.round(x||0));
+function useText(u){
+ if(!u)return'';
+ if(u.mode==='eco')return u.req+' pedido(s) ao modelo de texto, '+kt(u.tin+u.tout)+' tokens';
+ return'Você enviou '+mmss(u.sent)+' min de áudio e o professor falou '+mmss(u.recv)+' min (cerca de '+kt((u.sent+u.recv)*32)+' tokens)'}
 function startClock(){t0=Date.now();const lim=+$('mins').value*60;
- tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=pad(Math.floor(s/60))+':'+pad(s%60);
+ tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('use').textContent=useText(use);$('timer').textContent=pad(Math.floor(s/60))+':'+pad(s%60);
   if(!warned&&s>=lim-90){if(ecoOn)warned=true;else if(ws&&ws.readyState===1){warned=true;ws.send(JSON.stringify({realtimeInput:{text:'TIME'}}))}}
   if(s>=lim+60)finish()},500)}
 function cleanup(){
@@ -487,6 +496,7 @@ async function begin(){
  delete $('go').dataset.c;$('go').textContent='Começar aula';if(db.pending){delete db.pending;save(true)}
  card=buildCard();log=[];$('log').textContent='';setupIdx=0;handle=null;curModel=$('liveModel').value||'gemini-3.8-live';tried=new Set();over=0;qmin=0;fresh=false;stable=false;ecoTime=false;floor=0.005;retries=0;reconnecting=false;t0=0;ended=false;warned=false;muted=false;$('mute').textContent='Silenciar microfone';
  $('repBox').classList.add('hide');$('go').disabled=true;
+ use={mode:$('mode').value==='eco'?'eco':'live',sent:0,recv:0,req:0,tin:0,tout:0};$('use').textContent='';
  if($('mode').value==='eco'){startEco();return}
  state('Pedindo acesso ao microfone...');
  try{ctxOut=new AudioContext({sampleRate:24000});await ctxOut.resume();await startMic()}
@@ -497,15 +507,17 @@ async function begin(){
 /* ---------- relatório ---------- */
 async function gen(model,body,ms){
  const ac=typeof AbortController==='function'?new AbortController():null;const tm=ac?setTimeout(()=>ac.abort(),ms||90000):null;
+ const u=card&&use?use:null;if(u)u.req++;
  let r,j;try{r=await fetch(API+'/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(getKey()),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ac?ac.signal:undefined});
- j=await r.json()}catch(e){if(e&&e.name==='AbortError')throw new Error('o Google demorou demais para responder');throw e}finally{if(tm)clearTimeout(tm)}if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+ j=await r.json()}catch(e){if(e&&e.name==='AbortError')throw new Error('o Google demorou demais para responder');throw e}finally{if(tm)clearTimeout(tm)}
+ if(u&&j&&j.usageMetadata){const m=j.usageMetadata;u.tin+=m.promptTokenCount||0;u.tout+=(m.candidatesTokenCount||0)+(m.thoughtsTokenCount||0)}if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
  return((j.candidates||[])[0]?.content?.parts||[]).map(p=>p.text||'').join('')}
 async function finish(){
  if(!card)return;const cd=card;card=null;ended=true;const wasEco=ecoOn;
- cleanup();resetButtons();$('end').disabled=true;
+ cleanup();if(use)$('use').textContent='Consumo da aula: '+useText(use);resetButtons();$('end').disabled=true;
  const talk=log.filter(l=>l.who!=='note');
  if(!talk.length){state('Aula encerrada sem conversa. Nada foi registrado.');return}
- db.pending={date:today(),card:cd.text,path:cd.path,mode:wasEco?'eco':'live',transcript:clean(talk.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n'))};save(true);
+ db.pending={date:today(),card:cd.text,path:cd.path,mode:wasEco?'eco':'live',use:use?{...use}:null,transcript:clean(talk.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n'))};save(true);
  if(repMode()==='pro'){showPending('Aula guardada. Toque em Copiar para o Gemini Pro, cole no app do Gemini e traga a resposta.');return}
  await runReport()}
 function clean(t){return t.replace(/<[^>\n]{0,40}>/g,' ').replace(/[^\u0000-\u024f\u2010-\u2027\n]+/g,' [?] ').replace(/[ \t]*\[\?\](?:[ \t]*\[\?\])*[ \t]*/g,' [?] ').replace(/[ \t]{2,}/g,' ')}
@@ -563,11 +575,12 @@ function doneReport(p,rep){
  rep.date=p.date;rep.mode=p.mode;
  delete db.pending;delete $('go').dataset.c;$('go').textContent='Começar aula';
  $('copyPro').classList.add('hide');$('proBox').classList.add('hide');$('retryRep').classList.add('hide');
- const notes=applyReport(rep,{path:p.path});
+ const notes=applyReport(rep,{path:p.path,use:p.use});
  $('rep').textContent=reportText(rep);
  const ch=$('changes');ch.textContent='';const ul=document.createElement('ul');
  for(const n of notes){const li=document.createElement('li');li.textContent=n;ul.append(li)}
  if(!notes.length){const li=document.createElement('li');li.textContent='Nenhuma mudança no registro.';ul.append(li)}
+ if(p.use){const li=document.createElement('li');li.textContent='Consumo da aula: '+useText(p.use)+(repMode()==='api'?'. O relatório pela API usou mais 1 pedido':'');ul.append(li)}
  ch.append(ul);$('repBox').classList.remove('hide');state('Relatório pronto e registro atualizado.');render()}
 function reportText(r){
  const s=r.scores||{};const L=a=>a&&a.length?a:['none'];
@@ -709,7 +722,7 @@ function render(){
  const n=db.items.length,dom=db.items.filter(i=>i.status==='Dominado'||i.next===null).length;
  $('regInfo').textContent=n?n+' itens, '+dom+' dominados.':'Vazio. Os erros entram sozinhos depois de cada aula.';
  const h=$('hist');h.textContent='';
- for(const r of [...db.history].reverse()){const tr=document.createElement('tr');tr.append(td(br(r.date)),td(r.path),td(r.fl),td(r.gr),td(r.vo),td(r.pr),td(r.in),td(r.rev));h.append(tr)}
+ for(const r of [...db.history].reverse()){const tr=document.createElement('tr');tr.append(td(br(r.date)),td(r.path),td(r.fl),td(r.gr),td(r.vo),td(r.pr),td(r.in),td(r.rev),td(r.use?useText(r.use):'-'));h.append(tr)}
  const last=db.history[db.history.length-1];
  if(last&&last.path&&!$('scen').dataset.touched){const t=String(last.path).split(' / ');const o=[...$('track').options].find(x=>t[0]&&t[0].startsWith(x.value.slice(0,2)));if(o)$('track').value=o.value;const lv=[...$('level').options].find(x=>t[2]&&t[2].startsWith(x.value.slice(0,2)));if(lv)$('level').value=lv.value}}
 function fillModels(live,rep){
@@ -749,7 +762,7 @@ $('scen').oninput=()=>{$('scen').dataset.touched=1;render()};
 $('track').onchange=render;$('level').onchange=render;
 $('copyRep').onclick=()=>navigator.clipboard.writeText($('rep').textContent).then(()=>$('copyRep').textContent='Copiado',()=>{});
 $('copyClaude').onclick=()=>{
- const t='Resumo do meu registro de inglês ('+today()+')\n\nITENS\n'+(db.items.map(i=>i.id+' | '+PT[i.cat]+' | '+i.said+' -> '+i.correct+(i.rule?' | por quê: '+i.rule:'')+' | ocorrências '+i.count+' | caixa '+i.box+' | próxima '+(i.next||'concluído')+' | '+i.status).join('\n')||'nenhum')+'\n\nHISTÓRICO\n'+(db.history.map(r=>r.date+' | '+r.path+' | Flu '+r.fl+' Gra '+r.gr+' Voc '+r.vo+' Pro '+r.pr+' Int '+r.in+' | revisões '+r.rev).join('\n')||'nenhum');
+ const t='Resumo do meu registro de inglês ('+today()+')\n\nITENS\n'+(db.items.map(i=>i.id+' | '+PT[i.cat]+' | '+i.said+' -> '+i.correct+(i.rule?' | por quê: '+i.rule:'')+' | ocorrências '+i.count+' | caixa '+i.box+' | próxima '+(i.next||'concluído')+' | '+i.status).join('\n')||'nenhum')+'\n\nHISTÓRICO\n'+(db.history.map(r=>r.date+' | '+r.path+' | Flu '+r.fl+' Gra '+r.gr+' Voc '+r.vo+' Pro '+r.pr+' Int '+r.in+' | revisões '+r.rev+(r.use?' | consumo: '+useText(r.use):'')).join('\n')||'nenhum');
  navigator.clipboard.writeText(t).then(()=>$('copyClaude').textContent='Copiado',()=>{})};
 function dump(){return JSON.stringify({app:'coachIngles',updated:db.updated||'',items:db.items,history:db.history,settings:{goal:db.settings.goal,about:db.settings.about}},null,1)}
 const when=s=>s?new Date(s).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'sem data';
