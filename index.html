@@ -155,6 +155,8 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <select id="why"><option value="pt">Em português, curta</option><option value="en">Em inglês simples</option></select>
 <label for="voice">Voz do professor</label>
 <select id="voice"><option>Puck</option><option>Charon</option><option selected>Kore</option><option>Fenrir</option><option>Aoede</option></select>
+<label for="speed">Velocidade da fala do professor</label>
+<select id="speed"><option value="normal">Normal</option><option value="slow" selected>Devagar</option><option value="vslow">Bem devagar</option></select>
 <label class="chk"><input type="checkbox" id="vad" checked> Não enviar silêncio na aula ao vivo (economiza)</label>
 <label class="chk"><input type="checkbox" id="barge"> Poder interromper o professor na aula ao vivo (gasta mais: o microfone fica ligado enquanto ele fala)</label>
 <label class="chk"><input type="checkbox" id="hands" checked> Modo Econômico sem cliques: ouve sozinho quando o professor termina e envia quando você para de falar</label>
@@ -177,6 +179,9 @@ const API='https://generativelanguage.googleapis.com';
 const WS=API.replace('https','wss')+'/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const STORE='coachIngles.v1';
 const OLD=/gemini-(1\.|2\.)/;
+const PACES={normal:'a calm, natural pace',slow:'a slow, clear pace, like a patient teacher with a learner',vslow:'a very slow pace, like a teacher with a beginner'};
+const RATES={normal:0.95,slow:0.85,vslow:0.75};
+const pace=()=>{const v=db&&db.settings&&db.settings.speed;return Object.prototype.hasOwnProperty.call(PACES,v)?v:'slow'};
 const whyLang=()=>(db&&db.settings&&db.settings.why)||'pt';
 const LIVE_DEFAULT=['gemini-3.8-live','gemini-3.1-flash-live-preview'];
 const REP_DEFAULT=['gemini-3.1-flash-lite','gemini-3.5-flash-lite'];
@@ -274,6 +279,9 @@ log: every session starts by testing errors that are due for review.
 
 # VOICE STYLE
 This is a live voice session. Speak naturally, no lists or headings.
+PACE: speak at {{PACE}}. Use short sentences (about 12 words or fewer), one
+idea per sentence, and a short pause between sentences. When you explain or
+correct something, slow down even more and say the key words clearly.
 Answer in character first (max 3 sentences), then, only if needed, one short
 "Quick tip:" with one correction or one better phrase, always with its why
 (see CORRECTIONS). When you correct
@@ -298,16 +306,26 @@ correction under 20 seconds and never more than 2 corrections per turn.
    sentences (what you practiced, one thing to keep working on), then go to the
    REVIEW BLOCK. Never run a placement chat or ask them to introduce
    themselves again.
-2. REVIEW BLOCK (3 to 5 minutes, before the scenario). Test each DUE REVIEWS
-   item in order, max 6:
-   - Never say the correct form before the student tries.
-   - GRAMMAR: a short situation from the student's tracks that requires the
-     structure; the student answers in a full sentence.
-   - VOCABULARY: a question whose natural answer needs the word or phrase.
-   - PRONUNCIATION: a question whose answer contains the word, then ask the
-     student to read one short sentence with it.
-   - FLUENCY: ask for a 30-second answer on a topic that triggers the habit.
-   - One attempt per item. Asking for a hint counts as not passing.
+2. REVIEW BLOCK (3 to 5 minutes, before the scenario). Review each DUE
+   REVIEWS item in order, max 6, always in these explicit steps:
+   a. NAME IT: say clearly what you are reviewing, with the exact term or
+      structure. ("Let's review 'start with'.")
+   b. REMIND: recall it in ONE simple sentence, using the card's rule.
+      ("We say start WITH before a topic: start with the budget.")
+   c. ASK DIRECTLY: one simple, direct request that says what to produce.
+      ("Now make one sentence with 'start with' about your meeting today.")
+      Never ask an indirect or riddle-like question where the student has to
+      guess what you are looking for.
+   - GRAMMAR: ask for one sentence with the structure, about the student's
+     work or tracks.
+   - VOCABULARY: name the word, say what it means in a few simple words, and
+     ask for a sentence with it.
+   - PRONUNCIATION: say the word slowly, give the mouth cue, then ask the
+     student to say one short sentence with it.
+   - FLUENCY: name the habit, then ask for a 30-second answer on a topic.
+   - If the student is stuck or asks for a hint, give a clear hint: the first
+     words of the sentence ("Try: Let's start with..."). A sentence that
+     needed the hint counts as not yet, so the item comes back sooner.
    - After each item say exactly "Item <ID>: pass." or "Item <ID>: not yet."
      On "not yet", say the correct form, give the why in one sentence (see
      CORRECTIONS) and ask the student to repeat it once. If the card has a
@@ -411,7 +429,7 @@ function setups(model,sys,voice){
 function state(t,warn){$('state').textContent=t;$('state').className=warn?'warn':''}
 function connect(){
  const key=getKey();const model=curModel||$('liveModel').value||'gemini-3.8-live';
- let sys=PROMPT.replace('{{WHYLANG}}',whyLang()==='en'?'simple English':'Brazilian Portuguese (then switch back to English at once)')+'\n\n# STUDENT PROFILE\n'+(db.settings.about||'A Brazilian professional who uses English at work.')+'\n\n# THIS SESSION\nVoice mode. Lesson length: '+$('mins').value+' minutes.\n'+card.text;
+ let sys=PROMPT.replace('{{PACE}}',PACES[pace()]).replace('{{WHYLANG}}',whyLang()==='en'?'simple English':'Brazilian Portuguese (then switch back to English at once)')+'\n\n# STUDENT PROFILE\n'+(db.settings.about||'A Brazilian professional who uses English at work.')+'\n\n# THIS SESSION\nVoice mode. Lesson length: '+$('mins').value+' minutes.\n'+card.text;
  if(reconnecting&&!handle){const talk=log.filter(l=>l.who!=='note').slice(-6);if(talk.length)sys+='\n\n# CONVERSATION SO FAR (the connection dropped; continue from here, do not restart)\n'+talk.map(l=>(l.who==='student'?'STUDENT: ':'COACH: ')+l.text.trim()).join('\n')}
  const list=setups(model,sys,$('voice').value);
  ready=false;
@@ -615,8 +633,9 @@ English only, except the short why of a correction. Never translate: use
 simpler words, an example or a choice question. If the student says
 "por favor me explique em português", explain in Portuguese in max 3
 sentences, then switch back to English.
-Reply in max 3 short spoken sentences, no lists, no emoji, no markdown, and
-end with a question or a task for the student.
+Reply in max 3 short spoken sentences (about 12 words or fewer each, one
+idea per sentence), no lists, no emoji, no markdown, and end with a question
+or a task for the student.
 
 # CORRECTIONS: ALWAYS EXPLAIN WHY
 Max 2 per turn. Each has: the correct form; the why in ONE short sentence in
@@ -629,11 +648,16 @@ recognized as a different word, treat it as a pronunciation tip.
    plans, then an L1 scenario. Card has LAST LESSON: you know this student;
    greet them back and recap the last lesson in one or two sentences, then go
    to the review. Never ask them to introduce themselves again.
-2. REVIEW: before the scenario, test each DUE REVIEWS item in order, one at a
-   time. Never say the correct form before the student tries. After each item
-   say exactly "Item <ID>: pass." or "Item <ID>: not yet." On not yet: the
-   correct form, the why, and ask to repeat it once. Pronunciation items: ask
-   for a sentence with the word; pass if it was recognized correctly.
+2. REVIEW: before the scenario, review each DUE REVIEWS item in order, one at
+   a time, in explicit steps: name the exact term or structure ("Let's review
+   'start with'."); recall it in one simple sentence with the card's rule; then
+   ask directly for one sentence with it about the student's work. Never ask
+   an indirect question where the student must guess what you want. If the
+   student is stuck, give a clear hint (the first words of the sentence); a
+   sentence that needed the hint counts as not yet. After each item say
+   exactly "Item <ID>: pass." or "Item <ID>: not yet." On not yet: the correct
+   form, the why, and ask to repeat it once. Pronunciation items: ask for a
+   sentence with the word; pass if it was recognized correctly.
 3. SCENARIO: the card's Path at its level (L1 model phrases first; L2 hints
    only if asked; L3 follow-ups and one surprise; L4 tough questions). Use at
    least 2 card items.
@@ -656,7 +680,7 @@ function afterSpeak(){$('orb').classList.remove('talk');if(ecoOn&&!ecoBusy&&!rec
 function speak(t){
  if(!('speechSynthesis' in window)){afterSpeak();return}
  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/\bItem ([GVPF])-0*(\d+)/g,'Item $1 $2'));u.lang='en-US';
-  const v=ecoVoices.find(x=>x.name===db.settings.ecoVoice);if(v){u.voice=v;u.lang=v.lang}u.rate=0.95;
+  const v=ecoVoices.find(x=>x.name===db.settings.ecoVoice);if(v){u.voice=v;u.lang=v.lang}u.rate=RATES[pace()];
   u.onstart=()=>$('orb').classList.add('talk');u.onend=afterSpeak;u.onerror=e=>{if(e&&e.error==='interrupted')$('orb').classList.remove('talk');else afterSpeak()};speechSynthesis.speak(u)}catch(e){afterSpeak()}}
 function loadVoices(){
  if(!('speechSynthesis' in window))return;
@@ -721,7 +745,7 @@ function talkPress(){
 function sendTyped(){const t=$('typed').value.trim();if(!t||!ecoOn||ecoBusy)return;$('typed').value='';ecoTurn(t)}
 function initOpts(){
  const st=db.settings;$('mode').value=st.mode==='eco'?'eco':'live';$('repMode').value=st.repMode==='pro'?'pro':'api';
- $('vad').checked=st.vad!==false;$('hands').checked=st.hands!==false;$('barge').checked=!!st.barge;loadVoices()}
+ $('vad').checked=st.vad!==false;$('speed').value=pace();$('hands').checked=st.hands!==false;$('barge').checked=!!st.barge;loadVoices()}
 
 /* ---------- tela ---------- */
 function td(t){const c=document.createElement('td');c.textContent=t==null?'':String(t);return c}
@@ -835,6 +859,7 @@ $('typed').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();sendTyped()}};
 $('mode').onchange=()=>{db.settings.mode=$('mode').value;save(true)};
 $('repMode').onchange=()=>{db.settings.repMode=$('repMode').value;save(true)};
 $('hands').onchange=()=>{db.settings.hands=$('hands').checked;save(true)};
+$('speed').onchange=()=>{db.settings.speed=$('speed').value;save(true)};
 $('vad').onchange=()=>{db.settings.vad=$('vad').checked;save(true)};
 $('barge').onchange=()=>{db.settings.barge=$('barge').checked;save(true)};
 $('ecoVoice').onchange=()=>{db.settings.ecoVoice=$('ecoVoice').value;save(true)};
